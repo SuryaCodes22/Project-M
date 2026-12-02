@@ -1,0 +1,57 @@
+# Maximum points per check, per project type.
+# Edit this file to tune scoring without touching Python code.
+# The scoring engine normalizes the raw sum against the max-possible for the detected profile.
+
+web-app:
+  gitignore: 10
+  readme_present: 10
+  dependency_manifest: 10
+  lock_file: 10
+  linter_config: 10
+  tests_present: 10
+  deployability: 10
+
+backend-api:
+  gitignore: 10
+  readme_present: 10
+  dependency_manifest: 10
+  lock_file: 10
+  linter_config: 10
+  tests_present: 10
+  deployability: 10
+
+cli-tool:
+  gitignore: 10
+  readme_present: 10
+  dependency_manifest: 10
+  lock_file: 10
+  linter_config: 10
+  tests_present: 10
+  deployability: 2   # CI/Docker rarely relevant for CLI tools
+
+library:
+  gitignore: 10
+  readme_present: 10
+  dependency_manifest: 10
+  lock_file: 10
+  linter_config: 10
+  tests_present: 10
+  deployability: 2
+
+data-science:
+  gitignore: 10
+  readme_present: 10
+  dependency_manifest: 10
+  lock_file: 5       # Pipfile.lock / poetry.lock often absent in notebooks
+  linter_config: 5   # rarely configured in data science projects
+  tests_present: 5   # notebooks rarely have formal test suites
+  deployability: 2
+
+unknown:
+  gitignore: 10
+  readme_present: 10
+  dependency_manifest: 10
+  lock_file: 7
+  linter_config: 7
+  tests_present: 7
+  deployability: 5

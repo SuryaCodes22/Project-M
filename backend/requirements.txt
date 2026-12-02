@@ -1,0 +1,21 @@
+Django>=5.0,<5.1
+djangorestframework
+djangorestframework-simplejwt
+psycopg2-binary
+django-environ
+django-cors-headers
+
+# Background Tasks
+celery[redis]
+redis
+requests
+
+# Analyzer Dependencies
+httpx
+tenacity
+openai
+structlog
+PyYAML
+markdown-it-py
+pydantic
+pydantic-settings
