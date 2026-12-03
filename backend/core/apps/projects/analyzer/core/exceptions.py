@@ -10,16 +10,8 @@ class InvalidRepoURLError(ValueError):
     """Raised when the submitted GitHub URL cannot be parsed or contains invalid characters."""
 
 
-class GateRejectError(Exception):
-    """Raised by Stage A when a repo hard-fails a gate condition."""
-
-    def __init__(self, reason: str):
-        self.reason = reason
-        super().__init__(reason)
-
-
 class RateLimitError(Exception):
-    """Raised by the GitHub client when the API rate limit is hit (403 response)."""
+    """Raised by the GitHub client when the API rate limit is hit (403/429 with no quota left)."""
 
     def __init__(self, message: str, reset_at: str | None = None):
         self.reset_at = reset_at
@@ -32,14 +24,6 @@ class GitHubAPIError(Exception):
     def __init__(self, message: str, status_code: int | None = None):
         self.status_code = status_code
         super().__init__(message)
-
-
-class PipelineError(Exception):
-    """Raised when the pipeline encounters an unrecoverable internal error."""
-
-
-class CacheError(Exception):
-    """Raised on Redis connection or serialization failures."""
 
 
 class LLMError(Exception):

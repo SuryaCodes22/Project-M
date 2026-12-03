@@ -12,10 +12,8 @@ requests
 
 # Analyzer Dependencies
 httpx
-tenacity
 openai
 structlog
 PyYAML
-markdown-it-py
 pydantic
 pydantic-settings

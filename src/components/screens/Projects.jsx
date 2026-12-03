@@ -20,6 +20,7 @@ export default function Projects() {
   const [analysisResult, setAnalysisResult] = useState(null);
   const [analysisError, setAnalysisError] = useState(null);
   const [pollingIntervalId, setPollingIntervalId] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const resetAnalysisState = () => {
     setRepoUrl('');
@@ -40,20 +41,30 @@ export default function Projects() {
   const handleSaveProject = async () => {
     if (!analysisResult) return;
     
+    if (analysisResult.verdict === 'REJECTED' || isSaving || isAlreadySaved) return;
+
+    setIsSaving(true);
     try {
+      // The server attaches the saved analysis result itself (manifest_config)
       const response = await api.post('/projects/', {
-        title: repoUrl.split('/').pop() || 'Imported Project',
-        description: analysisResult.rationale ? analysisResult.rationale.substring(0, 100) + '...' : '',
-        github_url: repoUrl,
-        manifest_config: analysisResult
+        title: analysisResult.repo?.split('/').pop() || repoUrl.split('/').pop() || 'Imported Project',
+        description: analysisResult.summary || '',
+        github_url: analysisResult.url || repoUrl,
       });
       setRepositories(prev => [response.data, ...prev]);
       handleCloseModal();
     } catch (err) {
       console.error("Failed to save project", err);
-      alert("Failed to save project");
+      const data = err.response?.data;
+      const message = data?.github_url?.[0] || data?.detail || "Failed to save project";
+      alert(message);
+    } finally {
+      setIsSaving(false);
     }
   };
+
+  // Stop polling after ~3 minutes (e.g. if the background worker isn't running)
+  const MAX_POLLS = 72;
 
   const startAnalysis = async () => {
     if (!repoUrl) return;
@@ -68,7 +79,15 @@ export default function Projects() {
       const analysisId = response.data.id;
 
       // 2. Poll every 2.5 seconds
+      let polls = 0;
       const interval = setInterval(async () => {
+        polls += 1;
+        if (polls > MAX_POLLS) {
+          clearInterval(interval);
+          setIsAnalyzing(false);
+          setAnalysisError("The analysis is taking too long. Please try again in a moment.");
+          return;
+        }
         try {
           const pollRes = await api.get(`/analyze/${analysisId}/`);
           const status = pollRes.data.status;
@@ -98,8 +117,8 @@ export default function Projects() {
       setIsAnalyzing(false);
       
       // Extract error message from API if available
-      const errMsg = err.response?.data?.detail?.reject_reason 
-        || err.response?.data?.detail 
+      const errMsg = err.response?.data?.repo_url?.[0]
+        || err.response?.data?.detail
         || "Failed to connect to analyzer service.";
       
       setAnalysisError(typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg));
@@ -137,6 +156,13 @@ export default function Projects() {
       console.error("Failed to delete project", err);
     }
   };
+
+  // Is the analyzed repo already in the user's projects?
+  const isAlreadySaved = useMemo(() => {
+    const url = analysisResult?.url?.toLowerCase();
+    if (!url || !Array.isArray(repositories)) return false;
+    return repositories.some(repo => repo?.github_url?.toLowerCase() === url);
+  }, [analysisResult, repositories]);
 
   const filteredRepos = useMemo(() => {
     if (!Array.isArray(repositories)) return [];
@@ -310,7 +336,7 @@ export default function Projects() {
             >
               <GlowCard 
                 customSize={true} 
-                glowColor={analysisResult ? "success" : analysisError ? "error" : "primary"} 
+                glowColor={analysisResult ? (analysisResult.verdict === 'REJECTED' ? "error" : "success") : analysisError ? "error" : "primary"}
                 interactive={false} 
                 className="w-full !p-8 shadow-2xl !bg-[#1b2024]/95 !border-0"
               >
@@ -349,34 +375,74 @@ export default function Projects() {
                   {!isAnalyzing && analysisResult && (
                     <div className="space-y-6 animate-fade-up">
                       <div className="flex items-center justify-between p-4 bg-white/5 rounded-xl border border-white/10">
-                        <span className="text-[#88929b] text-[14px]">Overall Rating</span>
-                        <span className={`px-3 py-1 rounded-full text-[13px] font-bold uppercase tracking-wider ${
-                          analysisResult.overall_tier === 'excellent' ? 'bg-emerald-500/20 text-emerald-400' :
-                          analysisResult.overall_tier === 'good' ? 'bg-blue-500/20 text-blue-400' :
-                          analysisResult.overall_tier === 'fair' ? 'bg-amber-500/20 text-amber-400' :
-                          'bg-error/20 text-error'
-                        }`}>
-                          {analysisResult.overall_tier}
-                        </span>
-                      </div>
-                      
-                      <div className="space-y-2">
-                        <h4 className="text-[14px] font-medium text-white">Capabilities</h4>
-                        <div className="flex flex-wrap gap-2">
-                          {analysisResult.capability_tags?.map(tag => (
-                            <span key={tag} className="px-2.5 py-1 text-[12px] font-medium text-[#0ea5e9] bg-[#0ea5e9]/10 rounded-md border border-[#0ea5e9]/20">
-                              {tag}
+                        <span className="text-[#88929b] text-[14px]">Verdict</span>
+                        <div className="flex flex-wrap justify-end gap-2">
+                          {analysisResult.visibility === 'PRIVATE_ONLY' && (
+                            <span className="px-3 py-1 rounded-full text-[13px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-400">
+                              Private only
                             </span>
-                          ))}
+                          )}
+                          {analysisResult.difficulty && analysisResult.verdict !== 'REJECTED' && (
+                            <span className="px-3 py-1 rounded-full text-[13px] font-bold uppercase tracking-wider bg-blue-500/20 text-blue-400">
+                              {analysisResult.difficulty}
+                            </span>
+                          )}
+                          <span className={`px-3 py-1 rounded-full text-[13px] font-bold uppercase tracking-wider ${
+                            analysisResult.verdict === 'ACCEPTED' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-error/20 text-error'
+                          }`}>
+                            {analysisResult.verdict === 'ACCEPTED' ? 'Accepted' : 'Rejected'}
+                          </span>
                         </div>
                       </div>
 
-                      <div className="space-y-2">
-                        <h4 className="text-[14px] font-medium text-white">LLM Rationale</h4>
-                        <div className="p-4 bg-[#0f1418] rounded-xl border border-[#2a3136] text-[14px] text-[#88929b] leading-relaxed max-h-[200px] overflow-y-auto">
-                          {analysisResult.rationale}
+                      {analysisResult.verdict === 'REJECTED' && analysisResult.reject_reasons?.length > 0 && (
+                        <div className="p-4 bg-error/10 border border-error/20 rounded-xl flex items-start gap-3 text-error">
+                          <AlertCircle size={20} className="mt-0.5 flex-shrink-0" />
+                          <div>
+                            <h4 className="font-bold text-[14px] mb-1">Why it can't be used</h4>
+                            <ul className="text-[13px] opacity-90 space-y-1">
+                              {analysisResult.reject_reasons.map(reason => (
+                                <li key={reason}>{reason}</li>
+                              ))}
+                            </ul>
+                          </div>
                         </div>
-                      </div>
+                      )}
+
+                      {analysisResult.summary && (
+                        <div className="space-y-2">
+                          <h4 className="text-[14px] font-medium text-white">Summary</h4>
+                          <div className="p-4 bg-[#0f1418] rounded-xl border border-[#2a3136] text-[14px] text-[#88929b] leading-relaxed max-h-[200px] overflow-y-auto">
+                            {analysisResult.summary}
+                          </div>
+                        </div>
+                      )}
+
+                      {analysisResult.verdict === 'ACCEPTED' && [...(analysisResult.technologies || []), ...(analysisResult.concepts || [])].length > 0 && (
+                        <div className="space-y-2">
+                          <h4 className="text-[14px] font-medium text-white">What you'll learn</h4>
+                          <div className="flex flex-wrap gap-2">
+                            {[...new Set([...(analysisResult.technologies || []), ...(analysisResult.concepts || [])])].map(tag => (
+                              <span key={tag} className="px-2.5 py-1 text-[12px] font-medium text-[#0ea5e9] bg-[#0ea5e9]/10 rounded-md border border-[#0ea5e9]/20">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {analysisResult.verdict === 'ACCEPTED' && analysisResult.warnings?.length > 0 && (
+                        <div className="space-y-2">
+                          <h4 className="text-[14px] font-medium text-white">Good to know</h4>
+                          <div className="p-4 bg-[#0f1418] rounded-xl border border-[#2a3136] text-[14px] text-[#88929b] leading-relaxed max-h-[200px] overflow-y-auto">
+                            <ul className="list-disc pl-4 space-y-1">
+                              {analysisResult.warnings.map(warning => (
+                                <li key={warning}>{warning}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+                      )}
 
                       <div className="pt-4 flex gap-3">
                         <button 
@@ -385,12 +451,13 @@ export default function Projects() {
                         >
                           Close
                         </button>
-                        <button 
+                        <button
                           onClick={handleSaveProject}
-                          className="flex-1 h-[48px] bg-[#0ea5e9] hover:bg-[#0284c7] text-white rounded-[14px] font-medium transition-colors flex items-center justify-center gap-2"
+                          disabled={analysisResult.verdict === 'REJECTED' || isSaving || isAlreadySaved}
+                          className="flex-1 h-[48px] bg-[#0ea5e9] hover:bg-[#0284c7] disabled:bg-[#3e4850] disabled:text-[#88929b] disabled:cursor-not-allowed text-white rounded-[14px] font-medium transition-colors flex items-center justify-center gap-2"
                         >
                           <CheckCircle2 size={18} />
-                          Save Project
+                          {isAlreadySaved ? 'Already saved' : isSaving ? 'Saving...' : 'Save Project'}
                         </button>
                       </div>
                     </div>

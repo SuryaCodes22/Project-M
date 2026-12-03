@@ -1,0 +1,327 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# GitHub Repo Analyzer: rules and limits
+#
+# Every number and list the analyzer uses lives here, so the analyzer can be
+# tuned without touching Python code.
+#
+# IMPORTANT: bump `version` whenever you change a rule. Saved results are reused
+# only when the repo commit AND this version match, so bumping it makes every
+# repo get re-analyzed with the new rules.
+# ──────────────────────────────────────────────────────────────────────────────
+
+version: "2.2"
+
+limits:
+  # Step 2: "is there enough real code?"
+  min_code_bytes: 3000            # less code than this → REJECT (too small)
+  min_source_files: 3             # fewer code files than this → REJECT (too small)
+  max_docs_ratio: 0.70            # docs bytes / (docs + code bytes) above this → REJECT
+  multi_project_min: 5            # this many separate projects and no root project → REJECT
+
+  # Step 2: warnings
+  large_repo_source_files: 2000   # more code files than this → WARN (very large)
+  large_repo_code_bytes: 15000000 # more code than this (~15 MB) → WARN (very large)
+  notebook_heavy_ratio: 0.5       # notebooks are more than this share of code → WARN
+
+  # Step 1: warnings
+  stale_days: 730                 # no push for this many days → WARN (may be outdated)
+
+  # Step 3: what the AI gets to read
+  readme_chars: 4000
+  file_list_max_entries: 300
+  key_files_count: 3
+  key_file_max_lines: 300
+  key_file_max_chars: 12000
+  key_file_min_bytes: 200
+  key_file_max_bytes: 150000
+
+# ── File extension → language ────────────────────────────────────────────────
+# Used to count how much real code a repo has and which languages it uses.
+# Any language works: add a line here to teach the analyzer a new one.
+languages:
+  Python: [.py, .pyi]
+  JavaScript: [.js, .mjs, .cjs, .jsx]
+  TypeScript: [.ts, .tsx, .mts, .cts]
+  Java: [.java]
+  Kotlin: [.kt, .kts]
+  Go: [.go]
+  Rust: [.rs]
+  C: [.c, .h]
+  C++: [.cpp, .cc, .cxx, .hpp, .hh, .hxx]
+  C#: [.cs]
+  F#: [.fs, .fsx]
+  Visual Basic: [.vb]
+  Ruby: [.rb]
+  PHP: [.php]
+  Swift: [.swift]
+  Objective-C: [.m, .mm]
+  Dart: [.dart]
+  Scala: [.scala, .sc]
+  Groovy: [.groovy]
+  Elixir: [.ex, .exs]
+  Erlang: [.erl, .hrl]
+  Haskell: [.hs]
+  OCaml: [.ml, .mli]
+  Clojure: [.clj, .cljs, .cljc]
+  Elm: [.elm]
+  Lua: [.lua]
+  R: [.r]
+  Julia: [.jl]
+  Perl: [.pl, .pm]
+  Shell: [.sh, .bash, .zsh, .fish]
+  PowerShell: [.ps1, .psm1]
+  Zig: [.zig]
+  Nim: [.nim]
+  Crystal: [.cr]
+  Solidity: [.sol]
+  GDScript: [.gd]
+  Fortran: [.f90, .f95, .f03]
+  Pascal: [.pas]
+  Assembly: [.asm, .s]
+  Vue: [.vue]
+  Svelte: [.svelte]
+  Astro: [.astro]
+  HTML: [.html, .htm]
+  CSS: [.css, .scss, .sass, .less]
+  SQL: [.sql]
+  HCL: [.tf]
+  Jupyter Notebook: [.ipynb]
+
+# Languages that are code, but not good "key files" for the AI to read.
+non_key_languages: [HTML, CSS, SQL, Jupyter Notebook, HCL, Shell, PowerShell, Assembly]
+
+# Documentation / prose files (counted against code in the "mostly docs" check)
+docs_extensions: [.md, .markdown, .mdx, .rst, .txt, .adoc, .asciidoc, .org, .tex, .wiki]
+
+# Folders whose contents are NOT the author's own code (third-party, generated, builds)
+ignored_dirs:
+  - node_modules
+  - bower_components
+  - vendor
+  - vendors
+  - third_party
+  - third-party
+  - thirdparty
+  - external
+  - .venv
+  - venv
+  - env
+  - site-packages
+  - __pycache__
+  - dist
+  - build
+  - out
+  - target
+  - .next
+  - .nuxt
+  - .svelte-kit
+  - coverage
+  - .git
+  - .idea
+  - .vscode
+  - Pods
+  - .gradle
+  - .dart_tool
+  - .pytest_cache
+  - .mypy_cache
+
+# Generated / minified files (never counted as the author's code)
+generated_suffixes: [.min.js, .min.css, .bundle.js, .chunk.js, .map, .pb.go, _pb2.py, .g.dart, .designer.cs]
+
+# Committed build folders / compiled files → WARN ("should not be in git")
+artifact_dirs: [node_modules, __pycache__, .venv, venv, .pytest_cache, .next, .nuxt, .gradle, .mypy_cache]
+artifact_extensions: [.pyc, .pyo, .class, .o, .obj, .exe, .dll, .so, .dylib]
+
+# ── Dependency / project files ───────────────────────────────────────────────
+manifest_files:
+  - package.json
+  - requirements.txt
+  - pyproject.toml
+  - Pipfile
+  - setup.py
+  - setup.cfg
+  - environment.yml
+  - go.mod
+  - Cargo.toml
+  - pom.xml
+  - build.gradle
+  - build.gradle.kts
+  - settings.gradle
+  - Gemfile
+  - composer.json
+  - pubspec.yaml
+  - Package.swift
+  - Podfile
+  - mix.exs
+  - rebar.config
+  - stack.yaml
+  - build.sbt
+  - project.clj
+  - deps.edn
+  - deno.json
+  - CMakeLists.txt
+  - Makefile
+  - meson.build
+  - DESCRIPTION
+  - Project.toml
+  - shard.yml
+manifest_suffixes: [.csproj, .fsproj, .vbproj, .sln, .cabal, .gemspec, .nimble, .rockspec]
+
+# Files that mark "a project lives in this folder" (used to spot repos that
+# hold many separate projects, e.g. "50 projects in 50 days")
+extra_project_markers: [index.html]
+
+# Folders where several small projects are normal (examples inside a library, etc.)
+multi_project_ignored_dirs: [examples, example, samples, sample, demo, demos, docs, doc, test, tests, fixtures, templates, benchmarks, packages, apps, libs, services, plugins]
+
+# ── Tests ────────────────────────────────────────────────────────────────────
+# Matched against the lowercase file path
+test_patterns_ignore_case:
+  - '(^|/)(tests?|__tests__|specs?|testing|e2e)/'
+  - '(^|/)test_[^/]+$'
+  - '(^|/)tests?\.[a-z0-9]+$'
+  - '_test\.[a-z0-9]+$'
+  - '\.(test|spec)\.[a-z0-9]+$'
+  - '_spec\.rb$'
+  - '(^|/)src/test/'
+# Matched against the original (case-sensitive) file path
+test_patterns_case_sensitive:
+  - '[a-z0-9](Test|Tests|IT|Spec)\.(java|kt|scala|groovy|cs|swift|php)$'
+
+# ── Secrets ──────────────────────────────────────────────────────────────────
+secret_file_names:
+  - .env
+  - .env.local
+  - .env.production
+  - .env.prod
+  - .env.development
+  - .env.dev
+  - .env.staging
+  - credentials.json
+  - secrets.json
+  - secrets.yaml
+  - secrets.yml
+  - id_rsa
+  - id_dsa
+  - id_ecdsa
+  - id_ed25519
+  - .pypirc
+  - .netrc
+  - service-account.json
+secret_path_suffixes: [.aws/credentials]
+secret_name_contains: [private_key, private-key, privatekey]
+safe_env_names: [.env.example, .env.sample, .env.template, .env.dist, .env.defaults, .env.test, .env.ci]
+# Secret-looking files inside these folders are test data / examples, not real secrets
+secret_ignored_dirs: [test, tests, __tests__, testdata, test_data, fixtures, spec, specs, examples, example, samples, sample, docs]
+
+# ── License ──────────────────────────────────────────────────────────────────
+copyleft_license_prefixes: [GPL, AGPL, LGPL, MPL, EUPL, SSPL, OSL, CC-BY-SA, CC-BY-NC]
+
+# ── Name / topic rules (repos that are not real projects) ────────────────────
+# Patterns are matched (case-insensitive) against the repo name; topics are
+# matched exactly against the repo's GitHub topics.
+# action: reject | warn
+# only_if_docs_ratio_above: the rule only fires when docs are at least this share
+name_rules:
+  - id: resource_list
+    action: reject
+    only_if_docs_ratio_above: 0.5
+    patterns: ['^awesome([-_.]|$)', 'cheat-?sheets?', 'roadmaps?$', 'interview-?(questions|prep)', '^free-', '(^|-)resources$', '^public-apis$', '(^|-)notes$', '(^|-)books?$']
+    topics: [awesome, awesome-list, lists, resources, cheatsheet, cheatsheets, roadmap]
+    message: "This looks like a list of links or notes, not a code project."
+  - id: dotfiles
+    action: reject
+    patterns: ['^\.?dotfiles$', '^dots$', '^\.?config$', '^\.?nvim(-config)?$', '^\.?vimrc$', '^\.?vim(-config)?$', '^\.?emacs\.d$']
+    topics: [dotfiles]
+    message: "This is a personal settings (dotfiles) repo, not a project to learn from."
+  - id: exercise_collection
+    action: warn
+    patterns: ['leetcode', 'hackerrank', 'codewars', 'exercism', 'advent-?of-?code', '\d+-?days?-?of', 'exercises?$', 'assignments?$', 'katas?$', '(^|-)solutions$', '(^|-)practice$', 'coding-?challenges?', 'algorithms?$', 'data-?structures?$']
+    topics: [leetcode, hackerrank, codewars, advent-of-code, exercises, coding-challenges]
+    message: "This looks like a collection of separate exercises, so the course may feel less connected than a single app."
+
+# ── Key files for the AI review (Step 3) ─────────────────────────────────────
+# Entry points, in priority order (matched against the lowercase file name)
+entry_point_names:
+  - main.py
+  - app.py
+  - __main__.py
+  - server.py
+  - main.ts
+  - main.tsx
+  - main.js
+  - main.jsx
+  - index.ts
+  - index.tsx
+  - index.js
+  - index.jsx
+  - server.ts
+  - server.js
+  - app.ts
+  - app.tsx
+  - app.js
+  - app.jsx
+  - main.go
+  - main.rs
+  - lib.rs
+  - program.cs
+  - main.java
+  - application.java
+  - main.kt
+  - main.swift
+  - main.dart
+  - main.c
+  - main.cpp
+  - index.php
+  - app.rb
+  - main.rb
+  - main.ex
+  - main.lua
+
+# Entry points matched by the END of the file name (e.g. PetClinicApplication.java)
+entry_point_suffixes: [application.java, application.kt, app.java, app.kt, app.swift, app.cs]
+
+# Words in a path that point to the "heart" of an app, with a weight
+core_keywords:
+  models: 5
+  model: 5
+  entities: 5
+  entity: 5
+  domain: 5
+  services: 4
+  service: 4
+  routes: 4
+  router: 4
+  urls: 3
+  views: 4
+  controllers: 4
+  controller: 4
+  handlers: 4
+  handler: 4
+  api: 3
+  schema: 3
+  schemas: 3
+  store: 3
+  reducer: 3
+  repository: 3
+  usecases: 3
+  core: 2
+  lib: 1
+  components: 1
+
+# Files never picked as key files (boilerplate / config)
+key_file_skip_names:
+  - manage.py
+  - setup.py
+  - conftest.py
+  - __init__.py
+  - wsgi.py
+  - asgi.py
+  - settings.py
+  - gulpfile.js
+  - gruntfile.js
+key_file_skip_patterns:
+  - '\.config\.[a-z]+$'
+  - '(^|/)migrations/'
+  - '\.d\.ts$'
+  - '(^|/)(scripts|tools|bin)/'

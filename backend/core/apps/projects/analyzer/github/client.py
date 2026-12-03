@@ -1,30 +1,27 @@
 """
-app/github/client.py
-─────────────────────
-Authenticated GitHub API client supporting both REST and GraphQL.
+Small async GitHub REST client.
 
-Responsibilities:
-  - Inject Authorization header on every request
-  - Handle rate limits: read X-RateLimit-Remaining / X-RateLimit-Reset headers
-  - Retry with exponential backoff + jitter on 403 rate-limit responses
-  - Conditional requests via ETag / If-None-Match (saves REST quota on re-checks)
-  - Log a warning when quota is running low
+- Works with or without a token (GITHUB_PAT). Without one GitHub allows
+  60 requests/hour; with one, 5,000.
+- If the token is rejected (expired/revoked), it logs a warning and continues
+  without it, so the analyzer keeps working.
+- Rate limits: short waits are retried automatically; long waits raise a
+  RateLimitError with a clear "try again at ..." message.
+- Server errors (5xx) and network errors are retried a couple of times.
 
 Usage:
-    client = GitHubClient()
-    data = await client.graphql(STAGE_A_QUERY, {"owner": "...", "name": "..."})
-    resp  = await client.get("/repos/owner/repo/readme")
-    await client.close()
+    async with GitHubClient() as gh:
+        resp = await gh.get("/repos/owner/repo")
 """
+
+from __future__ import annotations
+
+import asyncio
+import time
+from datetime import datetime, timezone
 
 import httpx
 import structlog
-from tenacity import (
-    retry,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential_jitter,
-)
 
 from apps.projects.analyzer.core.config import settings
 from apps.projects.analyzer.core.exceptions import GitHubAPIError, RateLimitError
@@ -32,170 +29,128 @@ from apps.projects.analyzer.core.exceptions import GitHubAPIError, RateLimitErro
 log = structlog.get_logger()
 
 GITHUB_REST_BASE = "https://api.github.com"
-GITHUB_GRAPHQL_URL = "https://api.github.com/graphql"
+MAX_RATE_LIMIT_WAIT_SECONDS = 30
+MAX_ATTEMPTS = 3
 
-# Warn when fewer than this many REST requests remain in the current window
-RATE_LIMIT_WARN_THRESHOLD = 100
+# Tokens GitHub has already rejected in this process (so we don't retry them on every request)
+_REJECTED_TOKENS: set[str] = set()
 
 
 class GitHubClient:
-    """
-    Async GitHub API client. Use as a long-lived object (one per application
-    lifetime) — it maintains a shared httpx.AsyncClient connection pool.
-
-    Thread-safety: httpx.AsyncClient is safe for concurrent async use.
-    """
-
-    def __init__(self) -> None:
-        self._base_headers = {
-            "Authorization": f"Bearer {settings.github_pat}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "github-repo-analyzer/1.0",
-        }
+    def __init__(self, token: str | None = None) -> None:
+        token = settings.github_pat if token is None else token
+        self._token = "" if token in _REJECTED_TOKENS else token
         self._client = httpx.AsyncClient(
-            headers=self._base_headers,
+            base_url=GITHUB_REST_BASE,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "project-m-repo-analyzer",
+            },
             timeout=30.0,
-            follow_redirects=True,
-        )
-        # url → etag mapping for conditional requests
-        # Conditional GET: a 304 response costs 0 rate-limit points.
-        self._etag_store: dict[str, str] = {}
-
-    # ── Public REST interface ─────────────────────────────────────────────────
-
-    async def get(self, path: str, **params) -> httpx.Response:
-        """
-        Make an authenticated REST GET request.
-
-        - Automatically attaches ETag / If-None-Match for previously fetched URLs.
-        - A 304 Not Modified response is returned as-is; callers must handle it.
-        - Stores the new ETag from successful responses for future calls.
-
-        Args:
-            path: GitHub REST API path, e.g. "/repos/owner/repo/readme"
-            **params: Query parameters passed directly to httpx.
-
-        Returns:
-            httpx.Response (status 200 or 304)
-
-        Raises:
-            RateLimitError, GitHubAPIError
-        """
-        url = f"{GITHUB_REST_BASE}{path}"
-        extra_headers: dict[str, str] = {}
-
-        # Conditional request: only costs a point on a full 200 response
-        if url in self._etag_store:
-            extra_headers["If-None-Match"] = self._etag_store[url]
-
-        response = await self._request_with_retry(
-            "GET", url, params=params, headers=extra_headers
+            follow_redirects=True,  # renamed/transferred repos redirect
         )
 
-        if response.status_code == 304:
-            return response  # data unchanged, caller uses its own cache
+    async def __aenter__(self) -> "GitHubClient":
+        return self
 
-        # Store ETag for next call
-        etag = response.headers.get("ETag")
-        if etag:
-            self._etag_store[url] = etag
-
-        self._log_rate_limit(response)
-        return response
-
-    async def graphql(self, query: str, variables: dict) -> dict:
-        """
-        Execute a GraphQL query against the GitHub GraphQL API.
-
-        GraphQL has its own rate-limit budget (5,000 points/hour) separate
-        from the REST quota. Use it specifically to collapse multiple REST
-        calls into one round trip.
-
-        Args:
-            query: GraphQL query string (from graphql_queries.py)
-            variables: Variables dict matching the query's $parameters
-
-        Returns:
-            The `data` dict from the GraphQL response.
-
-        Raises:
-            GitHubAPIError on GraphQL-level errors.
-            RateLimitError on HTTP 403.
-        """
-        payload = {"query": query, "variables": variables}
-        response = await self._request_with_retry(
-            "POST", GITHUB_GRAPHQL_URL, json=payload
-        )
-
-        body = response.json()
-        if "errors" in body:
-            error_messages = [e.get("message", str(e)) for e in body["errors"]]
-            raise GitHubAPIError(
-                f"GraphQL errors for query: {'; '.join(error_messages)}",
-                status_code=200,
-            )
-
-        return body["data"]
+    async def __aexit__(self, *exc) -> None:
+        await self.close()
 
     async def close(self) -> None:
-        """Close the underlying httpx connection pool. Call on app shutdown."""
         await self._client.aclose()
 
-    # ── Internal helpers ──────────────────────────────────────────────────────
+    @property
+    def authenticated(self) -> bool:
+        return bool(self._token)
 
-    @retry(
-        wait=wait_exponential_jitter(initial=1, max=60),
-        stop=stop_after_attempt(5),
-        retry=retry_if_exception_type(RateLimitError),
-        reraise=True,
-    )
-    async def _request_with_retry(
-        self, method: str, url: str, **kwargs
+    async def get(
+        self, path: str, params: dict | None = None, accept: str | None = None
     ) -> httpx.Response:
         """
-        Makes the actual HTTP request and raises typed exceptions:
-          - RateLimitError  → triggers tenacity retry with jitter
-          - GitHubAPIError  → not retried (4xx/5xx that aren't rate limits)
+        GET a GitHub REST path. Returns the response for 2xx.
+
+        Raises:
+            RateLimitError: the hourly limit is used up and the reset is far away.
+            GitHubAPIError: any other error (status_code is set, e.g. 404, 409).
         """
-        response = await self._client.request(method, url, **kwargs)
+        last_error: Exception | None = None
 
-        if response.status_code == 403:
-            reset_at = response.headers.get("X-RateLimit-Reset", "unknown")
-            log.warning(
-                "github_rate_limited",
-                url=url,
-                reset_at=reset_at,
-                retry_after=response.headers.get("Retry-After"),
-            )
-            raise RateLimitError(
-                f"GitHub API rate limited. Resets at: {reset_at}",
-                reset_at=reset_at,
-            )
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            headers = {}
+            if accept:
+                headers["Accept"] = accept
+            if self._token:
+                headers["Authorization"] = f"Bearer {self._token}"
 
-        if response.status_code == 404:
-            raise GitHubAPIError(f"Resource not found: {url}", status_code=404)
+            try:
+                resp = await self._client.get(path, params=params, headers=headers)
+            except httpx.TransportError as exc:
+                last_error = exc
+                log.warning("github_network_error", path=path, attempt=attempt, error=str(exc))
+                await asyncio.sleep(attempt)
+                continue
 
-        if response.status_code >= 400:
-            raise GitHubAPIError(
-                f"GitHub API error {response.status_code} for {url}: {response.text[:200]}",
-                status_code=response.status_code,
-            )
+            if resp.status_code < 400:
+                return resp
 
-        return response
-
-    def _log_rate_limit(self, response: httpx.Response) -> None:
-        """Log a warning when REST quota is running low."""
-        try:
-            remaining = int(response.headers.get("X-RateLimit-Remaining", 9999))
-            limit = int(response.headers.get("X-RateLimit-Limit", 5000))
-            reset_at = response.headers.get("X-RateLimit-Reset", "?")
-            if remaining < RATE_LIMIT_WARN_THRESHOLD:
+            # Expired / revoked token → continue without it.
+            if resp.status_code == 401 and self._token:
                 log.warning(
-                    "github_rate_limit_low",
-                    remaining=remaining,
-                    limit=limit,
-                    reset_at=reset_at,
+                    "github_token_rejected",
+                    hint="GITHUB_PAT is invalid or expired; continuing without a token (60 requests/hour).",
                 )
-        except (ValueError, TypeError):
-            pass
+                _REJECTED_TOKENS.add(self._token)
+                self._token = ""
+                continue
+
+            if self._is_rate_limited(resp):
+                wait = self._seconds_until_reset(resp)
+                if wait is not None and wait <= MAX_RATE_LIMIT_WAIT_SECONDS and attempt < MAX_ATTEMPTS:
+                    log.warning("github_rate_limited_waiting", seconds=wait)
+                    await asyncio.sleep(max(wait, 1))
+                    continue
+                raise RateLimitError(self._rate_limit_message(resp), reset_at=resp.headers.get("X-RateLimit-Reset"))
+
+            if resp.status_code >= 500 and attempt < MAX_ATTEMPTS:
+                log.warning("github_server_error", path=path, status=resp.status_code, attempt=attempt)
+                await asyncio.sleep(attempt)
+                continue
+
+            raise GitHubAPIError(
+                f"GitHub API error {resp.status_code} for {path}: {resp.text[:200]}",
+                status_code=resp.status_code,
+            )
+
+        raise GitHubAPIError(f"Could not reach GitHub for {path}: {last_error}", status_code=None)
+
+    async def get_json(self, path: str, params: dict | None = None):
+        return (await self.get(path, params=params)).json()
+
+    # ── Rate-limit helpers ───────────────────────────────────────────────────
+
+    @staticmethod
+    def _is_rate_limited(resp: httpx.Response) -> bool:
+        if resp.status_code not in (403, 429):
+            return False
+        if resp.headers.get("X-RateLimit-Remaining") == "0" or "Retry-After" in resp.headers:
+            return True
+        return "rate limit" in resp.text.lower()
+
+    @staticmethod
+    def _seconds_until_reset(resp: httpx.Response) -> int | None:
+        retry_after = resp.headers.get("Retry-After")
+        if retry_after and retry_after.isdigit():
+            return int(retry_after)
+        reset = resp.headers.get("X-RateLimit-Reset")
+        if reset and reset.isdigit():
+            return max(0, int(reset) - int(time.time()))
+        return None
+
+    def _rate_limit_message(self, resp: httpx.Response) -> str:
+        reset = resp.headers.get("X-RateLimit-Reset")
+        when = ""
+        if reset and reset.isdigit():
+            when = " Try again after " + datetime.fromtimestamp(int(reset), tz=timezone.utc).strftime("%H:%M UTC") + "."
+        hint = "" if self._token else " Adding a GitHub token (GITHUB_PAT) raises the limit."
+        return f"GitHub's request limit was reached.{when}{hint}"

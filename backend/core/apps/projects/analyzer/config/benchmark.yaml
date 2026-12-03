@@ -1,0 +1,69 @@
+# Known repos with the verdict we expect. Used to check that rule changes make
+# the analyzer better, not worse:
+#
+#   python manage.py analyzer_benchmark            # run all
+#   python manage.py analyzer_benchmark --only rejected
+#
+# expected: ACCEPTED | REJECTED | EITHER (borderline; shown but not counted)
+# Without a GitHub token you can run only ~8 repos per hour.
+
+repos:
+  # ── Should be rejected ───────────────────────────────────────────────────
+  - repo: octocat/Hello-World
+    expected: REJECTED
+    why: hello world, almost no code
+  - repo: sindresorhus/awesome
+    expected: REJECTED
+    why: list of links
+  - repo: mathiasbynens/dotfiles
+    expected: REJECTED
+    why: personal settings
+  - repo: jwasham/coding-interview-university
+    expected: REJECTED
+    why: study notes, not code
+  - repo: EbookFoundation/free-programming-books
+    expected: REJECTED
+    why: list of links
+  - repo: bradtraversy/50projects50days
+    expected: REJECTED
+    why: 50 separate mini projects
+  - repo: github/gitignore
+    expected: REJECTED
+    why: template files, no code
+  - repo: Asabeneh/30-Days-Of-Python
+    expected: REJECTED
+    why: tutorial text
+
+  # ── Should be accepted ───────────────────────────────────────────────────
+  - repo: miguelgrinberg/microblog
+    expected: ACCEPTED
+    why: classic Flask teaching app
+  - repo: spring-projects/spring-petclinic
+    expected: ACCEPTED
+    why: classic Spring teaching app
+  - repo: expressjs/express
+    expected: ACCEPTED
+    why: well-structured JS library
+  - repo: pallets/flask
+    expected: ACCEPTED
+    why: well-structured Python library
+  - repo: fastapi/full-stack-fastapi-template
+    expected: ACCEPTED
+    why: full-stack app (FastAPI + React)
+  - repo: gothinkster/golang-gin-realworld-example-app
+    expected: ACCEPTED
+    why: Go REST API (RealWorld)
+  - repo: BurntSushi/ripgrep
+    expected: ACCEPTED
+    why: Rust CLI tool (large)
+  - repo: gothinkster/react-redux-realworld-example-app
+    expected: ACCEPTED
+    why: React + Redux app (RealWorld)
+
+  # ── Borderline ───────────────────────────────────────────────────────────
+  - repo: TheAlgorithms/Python
+    expected: EITHER
+    why: huge collection of separate algorithms
+  - repo: kamranahmedse/developer-roadmap
+    expected: EITHER
+    why: real website, but mostly content

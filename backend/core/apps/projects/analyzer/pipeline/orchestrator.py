@@ -1,157 +1,149 @@
 """
-app/pipeline/orchestrator.py
-─────────────────────────────
-Pipeline orchestrator — runs Stage A → B → C in sequence and returns
-the final CapabilityProfile.
+Runs the analyzer: Step 1 → Step 2 → Step 3 → Step 4.
 
-This module is the single entry point for the full analysis pipeline.
-It is called by:
-  1. The Celery task worker (async jobs, Phase 4+)
-  2. The synchronous FastAPI endpoint (Phase 1-3, for simplicity)
+    result = await run_analysis("owner", "repo")
 
-Hard-rejects from Stage A short-circuit immediately — no further API calls made.
-Secrets exposure detected in Stage B also triggers an immediate hard reject.
+Steps stop early on a reject, so obvious junk costs only 1-2 GitHub calls and no AI call.
+
+The caller can first run `fetch_metadata` (to get the commit id and look for a
+saved result), then pass that metadata in to avoid fetching it twice.
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import structlog
 
-from apps.projects.analyzer.core.config import settings
-from apps.projects.analyzer.core.exceptions import GateRejectError
+from apps.projects.analyzer.core.rules import Rules, get_rules
 from apps.projects.analyzer.github.client import GitHubClient
-from apps.projects.analyzer.pipeline.stage_a import run_stage_a
-from apps.projects.analyzer.pipeline.stage_b import run_stage_b
-from apps.projects.analyzer.pipeline.stage_c import run_stage_c
-from apps.projects.analyzer.profile.builder import build_capability_profile
+from apps.projects.analyzer.pipeline.ai_review import run_ai_review
+from apps.projects.analyzer.pipeline.decision import decide
+from apps.projects.analyzer.pipeline.files import TreeSummary, check_files, fetch_tree, summarize_tree
+from apps.projects.analyzer.pipeline.metadata import (
+    RepoMetadata,
+    check_metadata,
+    fetch_metadata,
+    not_found_finding,
+)
 from apps.projects.analyzer.schemas.request import LearnerContext
-from apps.projects.analyzer.schemas.response import CapabilityProfile, GateStatus
+from apps.projects.analyzer.schemas.response import (
+    AIReview,
+    AnalysisResult,
+    Finding,
+    RepoFacts,
+    Severity,
+)
 
 log = structlog.get_logger()
 
+_NOT_FETCHED = object()
 
-async def run_full_pipeline(
+
+async def run_analysis(
     owner: str,
     repo: str,
-    learner_context: LearnerContext | None = None,
-) -> CapabilityProfile:
-    """
-    Execute the full 3-stage analysis pipeline for a repository.
+    learner: LearnerContext | None = None,
+    *,
+    metadata: RepoMetadata | None | object = _NOT_FETCHED,
+    rules: Rules | None = None,
+    gh: GitHubClient | None = None,
+) -> AnalysisResult:
+    rules = rules or get_rules()
+    own_client = gh is None
+    gh = gh or GitHubClient()
 
-    Pipeline flow:
-      Stage A (fast gate) → hard-reject or continue
-      Stage B (structural scan) → score check or secrets-reject
-      Stage C (deep content) → only if Stage B score ≥ threshold
-      Profile builder → final CapabilityProfile
-
-    Args:
-        owner:           Validated GitHub owner name
-        repo:            Validated GitHub repo name
-        learner_context: Optional learner preferences (used in Stage C + scoring)
-
-    Returns:
-        CapabilityProfile (complete output, ready for caching and API response)
-
-    Raises:
-        GateRejectError: if the repo fails a hard gate (Stage A or secrets check)
-        GitHubAPIError:  on unrecoverable GitHub API failures
-    """
-    log.info("pipeline_start", owner=owner, repo=repo)
-
-    client = GitHubClient()
     try:
-        # ── Stage A ──────────────────────────────────────────────────────────
-        stage_a = await run_stage_a(owner, repo, client)
+        # ── Step 1: quick checks ─────────────────────────────────────────────
+        meta = await fetch_metadata(owner, repo, gh) if metadata is _NOT_FETCHED else metadata
+        if meta is None:
+            return _build_result(owner, repo, None, None, [not_found_finding()], None, [], False, rules)
 
-        if stage_a.gate_status == GateStatus.REJECT:
-            log.info(
-                "pipeline_rejected_stage_a",
-                owner=owner,
-                repo=repo,
-                reason=stage_a.reject_reason,
-            )
-            raise GateRejectError(
-                stage_a.reject_reason or "Repository failed gate check."
-            )
+        findings = check_metadata(meta, rules)
+        if _has_reject(findings):
+            return _build_result(owner, repo, meta, None, findings, None, [], False, rules)
 
-        # ── Stage B ──────────────────────────────────────────────────────────
-        stage_b = await run_stage_b(owner, repo, stage_a, client)
+        # ── Step 2: file list ────────────────────────────────────────────────
+        files, truncated = await fetch_tree(meta, gh)
+        summary = summarize_tree(files, truncated, rules)
+        findings += check_files(meta, summary, rules)
+        if _has_reject(findings):
+            return _build_result(owner, repo, meta, summary, findings, None, [], False, rules)
 
-        # Hard reject: secrets exposure is never safe to continue past
-        if stage_b.secrets_exposed:
-            reason = (
-                "Repository appears to have committed secrets (.env or credential files). "
-                "Flagged for human review — not recommended as a learning resource."
-            )
-            log.warning("pipeline_rejected_secrets", owner=owner, repo=repo)
-            raise GateRejectError(reason)
+        # ── Step 3: AI review ────────────────────────────────────────────────
+        known_issues = [f.message for f in findings if f.severity == Severity.WARN]
+        review, key_files, _error = await run_ai_review(meta, summary, rules, gh, learner, known_issues)
 
-        # Compute Stage B normalized score
-        stage_b_raw = sum(stage_b.check_scores.values())
-        stage_b_max = sum(stage_b.weight_profile.values())
-        stage_b_score = int((stage_b_raw / stage_b_max) * 100) if stage_b_max else 0
-
-        # ── Stage C ──────────────────────────────────────────────────────────
-        # Only run if Stage B clears the minimum threshold
-        if stage_b_score >= settings.stage_b_pass_threshold:
-            stage_c = await run_stage_c(
-                owner=owner,
-                repo=repo,
-                stage_b=stage_b,
-                dep_tags=[],  # dep_tags fetched in profile builder
-                topics=stage_a.topics,
-                primary_language=stage_a.primary_language,
-                client=client,
-            )
-        else:
-            log.info(
-                "pipeline_stage_c_skipped",
-                owner=owner,
-                repo=repo,
-                stage_b_score=stage_b_score,
-                threshold=settings.stage_b_pass_threshold,
-            )
-            # Create a minimal Stage C result to complete the profile
-            from apps.projects.analyzer.pipeline.stage_c import StageCResult
-
-            stage_c = StageCResult(
-                readme_score=0,
-                readme_found_sections=[],
-                readme_heading_count=0,
-                readme_char_length=0,
-                readme_raw_content="",
-                modularity_score=0,
-                conventional_dirs_found=[],
-                top_level_dir_count=0,
-                comment_score=0,
-                comment_ratio=0.0,
-                good_first_issue_score=0,
-                good_first_issues=0,
-                docs_bonus=0,
-                concept_tags=[],
-                rationale="Repository did not clear Stage B threshold.",
-                llm_used=False,
-            )
-
-        # ── Build profile ─────────────────────────────────────────────────────
-        profile = await build_capability_profile(
-            owner=owner,
-            repo_name=repo,
-            stage_a=stage_a,
-            stage_b=stage_b,
-            stage_c=stage_c,
-            learner_context=learner_context,
-            client=client,
-        )
-
-        log.info(
-            "pipeline_complete",
-            owner=owner,
-            repo=repo,
-            tier=profile.overall_tier.value,
-            engineering=profile.scores.engineering_discipline,
-        )
-        return profile
-
+        # ── Step 4: decision ─────────────────────────────────────────────────
+        return _build_result(owner, repo, meta, summary, findings, review, key_files, True, rules)
     finally:
-        await client.close()
+        if own_client:
+            await gh.close()
+
+
+def _has_reject(findings: list[Finding]) -> bool:
+    return any(f.severity == Severity.REJECT for f in findings)
+
+
+def _build_result(
+    owner: str,
+    repo: str,
+    meta: RepoMetadata | None,
+    summary: TreeSummary | None,
+    findings: list[Finding],
+    review: AIReview | None,
+    key_files: list[str],
+    ai_attempted: bool,
+    rules: Rules,
+) -> AnalysisResult:
+    verdict, visibility, findings = decide(findings, review, ai_attempted)
+
+    facts = RepoFacts()
+    if meta is not None:
+        facts = RepoFacts(
+            description=meta.description,
+            default_branch=meta.default_branch,
+            license=meta.license_spdx,
+            stars=meta.stars,
+            is_fork=meta.fork,
+            parent=meta.parent,
+            archived=meta.archived,
+            last_push_days_ago=meta.days_since_push(),
+        )
+    if summary is not None:
+        facts.languages = summary.language_percentages()
+        facts.source_files = len(summary.source_files)
+        facts.code_kb = summary.code_bytes // 1024
+        facts.has_readme = summary.has_readme
+        facts.has_tests = summary.has_tests
+        facts.manifests = summary.manifests[:15]
+
+    result = AnalysisResult(
+        repo=meta.full_name if meta else f"{owner}/{repo}",
+        url=meta.url if meta else f"https://github.com/{owner}/{repo}",
+        commit_sha=meta.commit_sha if meta else None,
+        analyzed_at=datetime.now(timezone.utc).isoformat(),
+        analyzer_version=rules.version,
+        verdict=verdict,
+        visibility=visibility,
+        reject_reasons=[f.message for f in findings if f.severity == Severity.REJECT],
+        warnings=list(dict.fromkeys(f.message for f in findings if f.severity == Severity.WARN)),
+        findings=findings,
+        summary=(review.summary if review else "") or (meta.description if meta else ""),
+        concepts=review.concepts if review else [],
+        technologies=review.technologies if review else [],
+        difficulty=review.difficulty if review else None,
+        main_features=review.main_features if review else [],
+        ai_review_used=review is not None,
+        key_files_reviewed=key_files,
+        facts=facts,
+    )
+    log.info(
+        "analysis_complete",
+        repo=result.repo,
+        verdict=result.verdict.value,
+        visibility=result.visibility.value,
+        rejects=[f.code for f in findings if f.severity == Severity.REJECT],
+        warnings=[f.code for f in findings if f.severity == Severity.WARN],
+    )
+    return result
