@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import Cropper from 'react-easy-crop';
 import { X, Check } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -68,13 +68,13 @@ export const ImageCropperModal = ({ isOpen, imageSrc, aspect, onCropDone, onCanc
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[200] flex items-start justify-center p-4 overflow-y-auto">
       {/* Backdrop */}
       <motion.div 
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="absolute inset-0 bg-[#0a0f13]/80 backdrop-blur-sm"
+        className="fixed inset-0 bg-[#0a0f13]/80 backdrop-blur-sm"
         onClick={onCancel}
       />
       
@@ -83,7 +83,7 @@ export const ImageCropperModal = ({ isOpen, imageSrc, aspect, onCropDone, onCanc
         initial={{ opacity: 0, scale: 0.98 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.98 }}
-        className="relative w-[90vw] sm:w-[500px] bg-[#1b2024] border border-[#3e4850] shadow-2xl flex flex-col rounded-sm overflow-hidden"
+        className="relative my-auto w-[90vw] sm:w-[500px] bg-[#1b2024] border border-[#3e4850] shadow-2xl flex flex-col rounded-sm overflow-hidden"
       >
         {/* Simple Header */}
         <div className="px-4 py-2 bg-[#13171a] flex items-center justify-between border-b border-[#3e4850]">

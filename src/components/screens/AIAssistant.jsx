@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Bot, X, MessageSquare, Send } from 'lucide-react';
+import { useState } from 'react';
+import { Bot, X, Send } from 'lucide-react';
 import clsx from 'clsx';
 
 export default function AIAssistant() {

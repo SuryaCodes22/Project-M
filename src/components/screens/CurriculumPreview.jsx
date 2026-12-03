@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, PlayCircle, Layout, Rocket } from 'lucide-react';
+import { ArrowLeft, Rocket } from 'lucide-react';
 import SnakePathTimeline from '../layout/SnakePathTimeline';
 import api from '../../lib/axios';
 
@@ -41,7 +41,7 @@ export default function CurriculumPreview() {
 
   const handleStartJourney = async () => {
     try {
-      const response = await api.post('/journeys/', { curriculum: template.id });
+      const response = await api.post('/journeys/', { curriculum_id: template.id });
       navigate(`/curriculum/${response.data.id}`);
     } catch (err) {
       console.error("Failed to start journey:", err);

@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { Search, Compass, ArrowRight, Star } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Search, ArrowRight, Star } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { GlowCard } from '../ui/GlowCard';
 import AnimatedTextCycle from '../ui/AnimatedTextCycle';
 import api from '../../lib/axios';
 
-const ANIMATED_WORDS = ["React", "Python", "Rust", "Next.js", "Go", "Vue.js"];
 
 export default function Discover() {
   const navigate = useNavigate();

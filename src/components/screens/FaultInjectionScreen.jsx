@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { AlertTriangle, TerminalSquare, CheckCircle2 } from 'lucide-react';
 import NodeLayout from '../layout/NodeLayout';
 

@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { X, ChevronDown, Link as LinkIcon, Sparkles, Loader2, CheckCircle2, AlertCircle, ArrowLeft } from 'lucide-react';
+import { X, ChevronDown, Link as LinkIcon, Loader2, CheckCircle2, AlertCircle, ArrowLeft } from 'lucide-react';
 import { GlowCard } from '../ui/GlowCard';
 import { SlideAction } from '../ui/SlideAction';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -146,7 +146,7 @@ export default function JourneyCreation() {
   const handleCreateJourney = async () => {
     if (sourceType === 'template' && selectedTemplate) {
       try {
-        const response = await api.post('/journeys/', { curriculum: selectedTemplate.id });
+        const response = await api.post('/journeys/', { curriculum_id: selectedTemplate.id });
         navigate(`/curriculum/${response.data.id}`);
       } catch (err) {
         console.error("Failed to create journey:", err);

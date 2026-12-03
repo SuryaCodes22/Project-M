@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Target, CheckCircle2, Circle } from 'lucide-react';
 import clsx from 'clsx';
 import NodeLayout from '../layout/NodeLayout';

@@ -1,4 +1,3 @@
-import React from 'react';
 import { Link as LinkIcon, Terminal, Brain } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';

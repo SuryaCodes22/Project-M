@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
-import { Activity, Flame, Trophy, Code2, TrendingUp, Target, Map, Zap, Play, ChevronDown, Plus, X } from 'lucide-react';
+import { Activity, Flame, TrendingUp, Target, Map, Zap, Play, ChevronDown, Plus, X } from 'lucide-react';
 import { GlowCard } from '../ui/GlowCard';
 
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts/umd/Recharts';
@@ -72,7 +72,6 @@ function SkillGraphContent() {
     'Backend Master': { 'React / Next.js': 40, 'State Mgmt': 50, 'UI / UX': 30, 'Performance': 90, 'Testing': 85, 'Architecture': 95 },
   });
 
-  const calendarScrollRef = useRef(null);
   const targetDropdownRef = useRef(null);
   const yearDropdownRef = useRef(null);
 
@@ -465,9 +464,10 @@ function SkillGraphContent() {
 
       {/* Add Target Modal Overlay (Portaled to avoid CSS transform constraints) */}
       {isAddTargetModalOpen && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-[#0a0f13]/90 backdrop-blur-md" onClick={() => setIsAddTargetModalOpen(false)}></div>
+        <div className="fixed inset-0 z-[9999] flex items-start justify-center p-4 overflow-y-auto">
+          <div className="fixed inset-0 bg-[#0a0f13]/90 backdrop-blur-md" onClick={() => setIsAddTargetModalOpen(false)}></div>
           <motion.div 
+            className="relative my-auto"
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
           >

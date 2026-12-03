@@ -1,13 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { MoreHorizontal, ArrowRight, Plus, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { GlowCard } from '../ui/GlowCard';
 import { SmartMenu } from '../ui/SmartMenu';
 import { Typewriter } from '../ui/Typewriter';
 import api from '../../lib/axios';
+import { useAuth } from '../../context/AuthContext';
+
+const greetingForNow = () => {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning,";
+  if (hour < 18) return "Good afternoon,";
+  return "Good evening,";
+};
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const greeting = greetingForNow();
+  const firstName = (user?.display_name || user?.username || "there").split(/[\s._-]/)[0];
+  const displayName = `${firstName.charAt(0).toUpperCase()}${firstName.slice(1)}.`;
 
   // Real data from API
   const [journeys, setJourneys] = useState([]);
@@ -47,8 +59,8 @@ export default function Dashboard() {
     <div className="flex-1 p-8 md:p-12 lg:px-xl max-w-container-max mx-auto w-full pt-16">
       <div className="mb-10 animate-fade-up">
         <h1 className="text-[32px] md:text-[42px] font-bold text-white tracking-tight leading-tight mb-1 min-h-[40px] md:min-h-[52px]">
-          <Typewriter words={["Good afternoon,"]} speed={40} loop={false} hideCursorOnComplete={true} className="font-bold mr-2" />
-          <Typewriter words={["Surya."]} speed={40} initialDelay={650} loop={false} hideCursorOnComplete={true} className="font-bold text-[#0ea5e9] drop-shadow-[0_0_12px_rgba(14,165,233,0.6)]" />
+          <Typewriter words={[greeting]} speed={40} loop={false} hideCursorOnComplete={true} className="font-bold mr-2" />
+          <Typewriter words={[displayName]}speed={40} initialDelay={650} loop={false} hideCursorOnComplete={true} className="font-bold text-[#0ea5e9] drop-shadow-[0_0_12px_rgba(14,165,233,0.6)]" />
         </h1>
         <p className="text-[#88929b] text-[15px] md:text-[16px] max-w-2xl font-medium leading-relaxed min-h-[24px]">
           <Typewriter words={["Ready to jump back into the codebase?"]} speed={30} initialDelay={1100} loop={false} />

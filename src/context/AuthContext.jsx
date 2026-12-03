@@ -1,14 +1,15 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
-import api from '../lib/axios';
+import { createContext, useState, useContext, useEffect } from 'react';
+import api, { tokenStore } from '../lib/axios';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // Only wait for the profile if there is a saved token
+  const [loading, setLoading] = useState(() => Boolean(tokenStore.getAccess()));
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token');
+    const token = tokenStore.getAccess();
     if (token) {
       api.get('/users/me/')
         .then(res => {
@@ -21,20 +22,20 @@ export const AuthProvider = ({ children }) => {
         .finally(() => {
           setLoading(false);
         });
-    } else {
-      setLoading(false);
     }
   }, []);
+
+  // Store tokens (from login, sign-up or password reset) and load the profile
+  const startSession = async ({ access, refresh }) => {
+    tokenStore.set(access, refresh);
+    const profileRes = await api.get('/users/me/');
+    setUser({ token: access, ...profileRes.data });
+  };
 
   const login = async (email, password) => {
     try {
       const response = await api.post('/auth/token/', { email, password });
-      const { access, refresh } = response.data;
-      localStorage.setItem('access_token', access);
-      localStorage.setItem('refresh_token', refresh);
-      
-      const profileRes = await api.get('/users/me/', { headers: { Authorization: `Bearer ${access}` } });
-      setUser({ token: access, ...profileRes.data });
+      await startSession(response.data);
       return true;
     } catch (error) {
       console.error('Login failed', error);
@@ -42,17 +43,24 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  // Save profile changes (e.g. { display_name, bio }) and update the app right away
+  const updateProfile = async (fields) => {
+    const res = await api.patch('/users/me/', fields);
+    setUser(prev => ({ ...prev, ...res.data }));
+    return res.data;
+  };
+
   const logout = () => {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
+    tokenStore.clear();
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading }}>
+    <AuthContext.Provider value={{ user, login, logout, startSession, updateProfile, loading }}>
       {children}
     </AuthContext.Provider>
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);

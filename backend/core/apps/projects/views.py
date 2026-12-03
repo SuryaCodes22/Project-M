@@ -26,10 +26,13 @@ class UserProjectViewSet(viewsets.ModelViewSet):
             fetch_github_repository_task.delay(str(user_project.id), user_project.github_url, commit_sha)
 
 class RepoAnalysisViewSet(viewsets.ModelViewSet):
-    queryset = RepoAnalysis.objects.all()
     serializer_class = RepoAnalysisSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAuthenticated]
     http_method_names = ['get', 'post']
+
+    def get_queryset(self):
+        # Users see only their own requests (finished results are still reused across users in the task)
+        return RepoAnalysis.objects.filter(requested_by=self.request.user)
 
     def perform_create(self, serializer):
         # Save the record as PENDING

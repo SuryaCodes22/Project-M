@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
 
 export function SmartMenu({ trigger, children, menuWidth = 180 }) {
   const [isOpen, setIsOpen] = useState(false);

@@ -1,7 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { LayoutDashboard, Settings, Compass, Activity, FolderGit2, Mail, Calendar, Zap, Shield, X, Image as ImageIcon, Camera, Check, Edit3, Target, Code2, Trophy, Upload, Globe, MapPin, Terminal, User } from 'lucide-react';
-import { useLocation, Link, Outlet } from 'react-router-dom';
+import { LayoutDashboard, Settings, Compass, Activity, FolderGit2, Mail, Calendar, X, Check, Edit3, Target, Code2, Trophy, Upload, User, LogOut } from 'lucide-react';
+import { useLocation, useNavigate, Link, Outlet } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
 import { GlowCard } from '../ui/GlowCard';
@@ -70,8 +70,57 @@ const DockItem = ({ icon: Icon, label, to, href, isActive, isBrand, onClick }) =
 };
 
 export default function AppLayout() {
-  const { user } = useAuth();
+  const { user, logout, updateProfile } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+
+  // Profile details editing (name + bio), saved when "Done Editing" is clicked
+  const [nameDraft, setNameDraft] = useState('');
+  const [bioDraft, setBioDraft] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  const handleEditToggle = async () => {
+    if (!isEditingProfile) {
+      setNameDraft(user?.display_name || user?.username || '');
+      setBioDraft(user?.bio || '');
+      setProfileError('');
+      setIsEditingProfile(true);
+      return;
+    }
+    const name = nameDraft.trim();
+    if (!name) {
+      setProfileError('Please enter your name.');
+      return;
+    }
+    const changes = {};
+    if (name !== (user?.display_name || '')) changes.display_name = name;
+    if (bioDraft !== (user?.bio || '')) changes.bio = bioDraft;
+    if (Object.keys(changes).length) {
+      setIsSavingProfile(true);
+      try {
+        await updateProfile(changes);
+      } catch (err) {
+        const data = err?.response?.data;
+        const msg = data?.display_name?.[0] || data?.bio?.[0] || "Couldn't save your profile. Try again.";
+        setProfileError(msg);
+        return;
+      } finally {
+        setIsSavingProfile(false);
+      }
+    }
+    setProfileError('');
+    setIsEditingProfile(false);
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate('/auth');
+  };
+
+  const memberSince = user?.created_at
+    ? new Date(user.created_at).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+    : '—';
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   
@@ -206,7 +255,7 @@ export default function AppLayout() {
             {createPortal(
               <AnimatePresence>
                 {isProfileOpen && (
-                  <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+                  <div className="fixed inset-0 z-[100] flex items-start justify-center p-4 overflow-y-auto">
                     {/* Backdrop */}
                     <motion.div 
                       initial={{ opacity: 0 }}
@@ -214,7 +263,7 @@ export default function AppLayout() {
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.15 }}
                       onClick={() => setIsProfileOpen(false)}
-                      className="absolute inset-0 bg-[#0a0f13]/80 backdrop-blur-sm"
+                      className="fixed inset-0 bg-[#0a0f13]/80 backdrop-blur-sm"
                     />
                     
                     {/* Modal Container */}
@@ -223,7 +272,7 @@ export default function AppLayout() {
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.95, y: 20 }}
                       transition={{ type: "spring", stiffness: 300, damping: 25 }}
-                      className="relative w-full max-w-[600px] z-10"
+                      className="relative w-full max-w-[600px] z-10 my-auto"
                     >
                       <GlowCard customSize={true} glowColor="primary" interactive={false} className="w-full min-h-[540px] flex flex-col p-0 shadow-[0_20px_80px_rgba(0,0,0,0.8)]">
                         
@@ -286,9 +335,19 @@ export default function AppLayout() {
                           </div>
 
                           {/* Header Actions */}
-                          <div className="w-full flex justify-end items-start mb-6">
-                            <button 
-                              onClick={() => setIsEditingProfile(!isEditingProfile)}
+                          <div className="w-full flex justify-end items-start gap-2 mb-6">
+                            {!isEditingProfile && (
+                              <button
+                                onClick={handleLogout}
+                                className="px-4 py-2 flex items-center gap-2 rounded-xl text-sm font-semibold transition-all border outline-none bg-[#1b2024] text-[#dee3e9] border-[#2a3136] hover:bg-[#2a3136]"
+                              >
+                                <LogOut size={16} />
+                                Log out
+                              </button>
+                            )}
+                            <button
+                              onClick={handleEditToggle}
+                              disabled={isSavingProfile}
                               className={clsx(
                                 "px-4 py-2 flex items-center gap-2 rounded-xl text-sm font-semibold transition-all border outline-none",
                                 isEditingProfile 
@@ -297,7 +356,7 @@ export default function AppLayout() {
                               )}
                             >
                               {isEditingProfile ? <Check size={16} /> : <Edit3 size={16} />}
-                              {isEditingProfile ? "Done Editing" : "Edit Profile"}
+                              {isEditingProfile ? (isSavingProfile ? "Saving..." : "Done Editing") : "Edit Profile"}
                             </button>
                           </div>
 
@@ -306,7 +365,7 @@ export default function AppLayout() {
                             <>
                               {/* Name and Bio */}
                               <div className="flex flex-col gap-1 mb-8">
-                                <h2 className="text-3xl font-bold text-white tracking-tight">{user?.username || 'Guest'}</h2>
+                                <h2 className="text-3xl font-bold text-white tracking-tight">{user?.display_name || user?.username || 'Guest'}</h2>
                                 <div className="flex items-center gap-2 text-[#88929b] mb-4">
                                   <Mail size={14} className="text-[#6b7c8a]" />
                                   <span className="text-[15px] font-medium">{user?.email || ''}</span>
@@ -354,7 +413,7 @@ export default function AppLayout() {
                                   </div>
                                   <div className="flex flex-col">
                                     <span className="text-[10px] font-bold text-[#88929b] uppercase tracking-wider">Member Since</span>
-                                    <span className="text-[14px] font-semibold text-white">Oct 2024</span>
+                                    <span className="text-[14px] font-semibold text-white">{memberSince}</span>
                                   </div>
                                 </div>
                               </div>
@@ -362,6 +421,29 @@ export default function AppLayout() {
                           ) : (
                             // Edit Mode UI
                             <div className="flex flex-col gap-8 animate-fade-up mt-4" style={{ animationDuration: '0.2s' }}>
+                              <div className="flex flex-col gap-3">
+                                <span className="text-[13px] font-bold text-[#88929b] uppercase tracking-wider">Name</span>
+                                <input
+                                  type="text"
+                                  value={nameDraft}
+                                  onChange={(e) => { setNameDraft(e.target.value); setProfileError(''); }}
+                                  maxLength={100}
+                                  placeholder="Your name"
+                                  className="w-full bg-[#13171a] border border-[#1b2024] focus:border-[#0ea5e9] rounded-xl px-4 py-3 text-[15px] text-white placeholder:text-[#6b7c8a] outline-none transition-colors"
+                                />
+                                <span className="text-[13px] font-bold text-[#88929b] uppercase tracking-wider mt-2">Bio</span>
+                                <textarea
+                                  value={bioDraft}
+                                  onChange={(e) => setBioDraft(e.target.value)}
+                                  rows={3}
+                                  placeholder="A few words about you"
+                                  className="w-full bg-[#13171a] border border-[#1b2024] focus:border-[#0ea5e9] rounded-xl px-4 py-3 text-[15px] text-white placeholder:text-[#6b7c8a] outline-none transition-colors resize-none"
+                                />
+                                {profileError && (
+                                  <p className="text-error text-sm font-medium">{profileError}</p>
+                                )}
+                              </div>
+
                               <h3 className="text-xl font-semibold text-white mb-2">Design Gallery</h3>
                               
                               <div>

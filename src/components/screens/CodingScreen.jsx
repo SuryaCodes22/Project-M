@@ -1,5 +1,4 @@
-import React from 'react';
-import { Code2, FileCode, CheckCircle } from 'lucide-react';
+import { FileCode, CheckCircle } from 'lucide-react';
 import NodeLayout from '../layout/NodeLayout';
 
 export default function CodingScreen({ node, onComplete, onBack }) {

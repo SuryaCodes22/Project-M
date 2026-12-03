@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { BookOpen, ExternalLink } from 'lucide-react';
 import NodeLayout from '../layout/NodeLayout';
 
-export default function ResourcesScreen({ node, onComplete, onBack }) {
+export default function ResourcesScreen({ onComplete, onBack }) {
   const [activeSection, setActiveSection] = useState('concept-overview');
 
   useEffect(() => {

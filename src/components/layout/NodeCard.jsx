@@ -1,18 +1,7 @@
-import React from 'react';
 import { motion } from 'framer-motion';
-import { Check, Lock, ArrowRight, Code, BookOpen, Wrench, AlertTriangle } from 'lucide-react';
+import { Check, Lock, ArrowRight } from 'lucide-react';
 import { GlowCard } from '../ui/GlowCard';
 
-const getTypeIcon = (type, size = 16) => {
-  switch (type) {
-    case 'setup': return <Wrench size={size} />;
-    case 'familiarization': return <BookOpen size={size} />;
-    case 'coding': return <Code size={size} />;
-    case 'resources': return <BookOpen size={size} />;
-    case 'fault_injection': return <AlertTriangle size={size} />;
-    default: return <Code size={size} />;
-  }
-};
 
 export default function NodeCard({ node, index, onClick }) {
   const { status, title, type, fileContext } = node;

@@ -1,5 +1,4 @@
-import React from 'react';
-import { ArrowLeft, GitBranch, Share2, Settings, ExternalLink } from 'lucide-react';
+import { ArrowLeft, Share2, Settings } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 

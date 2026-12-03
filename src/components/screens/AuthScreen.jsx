@@ -188,7 +188,6 @@ const DotMatrix = ({
 const ShaderMaterial = ({
   source,
   uniforms,
-  maxFps = 60,
 }) => {
   const { size } = useThree();
   const ref = useRef(null);
@@ -330,17 +329,84 @@ export default function AuthScreen({ className }) {
   const [step, setStep] = useState("email"); // "email" | "password" | "code" | "reset" | "success"
   const [code, setCode] = useState(["", "", "", "", "", ""]);
   const codeInputRefs = useRef([]);
-  const [initialCanvasVisible, setInitialCanvasVisible] = useState(true);
   const [reverseCanvasVisible, setReverseCanvasVisible] = useState(false);
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, startSession } = useAuth();
+  const [displayName, setDisplayName] = useState("");
+  const [codeError, setCodeError] = useState("");
+  const [codeInfo, setCodeInfo] = useState("");
+  const [isVerifyingCode, setIsVerifyingCode] = useState(false);
+
+  // First readable message from a DRF error response
+  const apiErrorMessage = (err, fallback) => {
+    const data = err?.response?.data;
+    if (err?.response?.status === 429) return "Too many attempts. Please wait a minute and try again.";
+    if (!data || typeof data !== "object") return fallback;
+    const first = data.detail || data.code || data.password || data.display_name || data.email || Object.values(data)[0];
+    return Array.isArray(first) ? first[0] : (typeof first === "string" ? first : fallback);
+  };
+
+  // Sign-up and password-reset codes are "emailed"; in development they appear in the Django server console.
+  const requestCode = async () => {
+    if (flowType === "signup") {
+      await api.post('/auth/signup/start/', { email, password, display_name: displayName });
+    } else {
+      await api.post('/auth/password/forgot/', { email });
+    }
+  };
+
+  const handleResendCode = async () => {
+    setCodeError("");
+    try {
+      await requestCode();
+      setCode(["", "", "", "", "", ""]);
+      setCodeInfo("A new code was sent.");
+      codeInputRefs.current[0]?.focus();
+    } catch (err) {
+      setCodeError(apiErrorMessage(err, "Couldn't send a new code. Try again."));
+    }
+  };
+
+  const submitCode = async (digits) => {
+    const value = digits.join("");
+    if (value.length !== 6 || isVerifyingCode) return;
+    setCodeError("");
+    setCodeInfo("Checking code...");
+    setIsVerifyingCode(true);
+    try {
+      if (flowType === "forgot") {
+        await api.post('/auth/password/check-code/', { email, code: value });
+        setCodeInfo("");
+        setStep("reset");
+        setPassword("");
+      } else {
+        const res = await api.post('/auth/signup/verify/', { email, password, display_name: displayName, code: value });
+        await startSession(res.data);
+        triggerSuccess();
+      }
+    } catch (err) {
+      setCodeInfo("");
+      setCodeError(apiErrorMessage(err, "That code didn't work. Try again."));
+      setCode(["", "", "", "", "", ""]);
+      codeInputRefs.current[0]?.focus();
+    } finally {
+      setIsVerifyingCode(false);
+    }
+  };
 
   const handleEmailSubmit = async (e) => {
     e.preventDefault();
     setEmailError("");
     if (email) {
       if (flowType === "forgot") {
-        setStep("code");
+        try {
+          await requestCode();
+          setCodeError("");
+          setCodeInfo("");
+          setStep("code");
+        } catch (err) {
+          setEmailError(apiErrorMessage(err, "Couldn't send a code. Try again."));
+        }
       } else if (flowType === "signin") {
         try {
           const res = await api.post('/users/check_email/', { email });
@@ -350,7 +416,7 @@ export default function AuthScreen({ className }) {
           } else {
             setEmailError("Account not found. Please sign up instead.");
           }
-        } catch (err) {
+        } catch {
           setEmailError("Error verifying email. Try again.");
         }
       } else if (flowType === "signup") {
@@ -362,7 +428,7 @@ export default function AuthScreen({ className }) {
           } else {
             setEmailError("Account already exists. Please sign in.");
           }
-        } catch (err) {
+        } catch {
           setEmailError("Error verifying email. Try again.");
         }
       }
@@ -373,7 +439,15 @@ export default function AuthScreen({ className }) {
     e.preventDefault();
     if (password) {
       if (flowType === "signup") {
-        setStep("code");
+        setPasswordError("");
+        try {
+          await requestCode();
+          setCodeError("");
+          setCodeInfo("");
+          setStep("code");
+        } catch (err) {
+          setPasswordError(apiErrorMessage(err, "Couldn't create your account. Try again."));
+        }
       } else {
         const success = await login(email, password);
         if (success) {
@@ -393,7 +467,7 @@ export default function AuthScreen({ className }) {
     }
   };
 
-  const handleResetConfirmSubmit = (e) => {
+  const handleResetConfirmSubmit = async (e) => {
     e.preventDefault();
     if (confirmPassword) {
       if (password !== confirmPassword) {
@@ -401,7 +475,17 @@ export default function AuthScreen({ className }) {
         return;
       }
       setPasswordError("");
-      triggerSuccess();
+      try {
+        const res = await api.post('/auth/password/reset/', { email, code: code.join(""), password });
+        await startSession(res.data);
+        triggerSuccess();
+      } catch (err) {
+        setPasswordError(apiErrorMessage(err, "Couldn't reset your password. Try again."));
+        if (err?.response?.data?.password) {
+          setConfirmPassword("");
+          setStep("reset");
+        }
+      }
     }
   };
 
@@ -430,15 +514,12 @@ export default function AuthScreen({ className }) {
         codeInputRefs.current[index + 1]?.focus();
       }
       
+      if (value) setCodeError("");
+
       if (index === 5 && value) {
         const isComplete = newCode.every(digit => digit.length === 1);
         if (isComplete) {
-          if (flowType === "forgot") {
-            setStep("reset");
-            setPassword("");
-          } else {
-            triggerSuccess();
-          }
+          submitCode(newCode);
         }
       }
     }
@@ -627,6 +708,18 @@ export default function AuthScreen({ className }) {
                     
                     <div className="space-y-4">
                       <form onSubmit={handlePasswordSubmit}>
+                        {flowType === "signup" && (
+                          <input 
+                            type="text"
+                            placeholder="Your name"
+                            value={displayName}
+                            onChange={(e) => setDisplayName(e.target.value)}
+                            maxLength={100}
+                            autoComplete="name"
+                            className="w-full mb-4 backdrop-blur-sm text-on-surface border border-outline-variant bg-surface-container/50 rounded-full py-3 px-4 focus:outline-none focus:border-primary/50 text-center placeholder:text-on-surface-variant/50"
+                            required
+                          />
+                        )}
                         <div className="relative flex items-center">
                           <input 
                             type={showPassword ? "text" : "password"} 
@@ -702,6 +795,7 @@ export default function AuthScreen({ className }) {
                             value={password}
                             onChange={(e) => {
                               setPassword(e.target.value);
+                              setPasswordError("");
                             }}
                             className="w-full backdrop-blur-sm text-on-surface border border-outline-variant bg-surface-container/50 rounded-full py-3 pl-4 pr-[80px] focus:outline-none focus:border-primary/50 text-center tracking-widest placeholder:text-on-surface-variant/50 placeholder:tracking-normal"
                             required
@@ -729,6 +823,9 @@ export default function AuthScreen({ className }) {
                             </button>
                           </div>
                         </div>
+                        {passwordError && (
+                          <p className="text-error text-sm font-medium">{passwordError}</p>
+                        )}
                       </form>
                     </div>
                   </motion.div>
@@ -846,8 +943,13 @@ export default function AuthScreen({ className }) {
                       </div>
                     </div>
                     
+                    {(codeError || codeInfo) && (
+                      <p className={codeError ? "text-error text-sm font-medium" : "text-sm text-on-surface-variant"}>{codeError || codeInfo}</p>
+                    )}
+
                     <div>
-                      <motion.p 
+                      <motion.p
+                        onClick={handleResendCode}
                         className="text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer text-sm"
                         whileHover={{ scale: 1.02 }}
                         transition={{ duration: 0.2 }}
@@ -859,22 +961,12 @@ export default function AuthScreen({ className }) {
                     <div className="flex w-full gap-3">
                       <motion.button 
                         onClick={handleBackClick}
-                        className="rounded-full bg-surface-container border border-outline-variant text-on-surface font-medium px-8 py-3 hover:bg-surface-container-high transition-colors w-[30%]"
+                        className="rounded-full bg-surface-container border border-outline-variant text-on-surface font-medium px-8 py-3 hover:bg-surface-container-high transition-colors w-full"
                         whileHover={{ scale: 1.02 }}
                         whileTap={{ scale: 0.98 }}
                         transition={{ duration: 0.2 }}
                       >
                         Back
-                      </motion.button>
-                      <motion.button 
-                        className={`flex-1 rounded-full font-medium py-3 border transition-all duration-300 ${
-                          code.every(d => d !== "") 
-                          ? "bg-primary text-on-primary-container border-transparent hover:bg-[#c9e6ff] cursor-pointer" 
-                          : "bg-surface-container-low text-on-surface-variant/50 border-outline-variant/30 cursor-not-allowed"
-                        }`}
-                        disabled={!code.every(d => d !== "")}
-                      >
-                        Continue
                       </motion.button>
                     </div>
                   </motion.div>

@@ -72,3 +72,21 @@ class UserJourney(models.Model):
 
     def __str__(self):
         return f"{self.user.username} - {self.curriculum.title}"
+
+    @classmethod
+    def start(cls, user, curriculum):
+        """Start a journey, or return the one the user already has for this curriculum."""
+        return cls.objects.get_or_create(user=user, curriculum=curriculum)
+
+    def set_progress(self, node_index: int):
+        """
+        Move to step `node_index` (1-based). Going past the last step completes the journey.
+        The index is kept between 1 and (number of steps + 1).
+        """
+        total = self.curriculum.nodes.count()
+        self.current_node_index = max(1, min(int(node_index), total + 1))
+        if total and self.current_node_index > total:
+            self.status = 'COMPLETED'
+        elif self.status == 'COMPLETED':
+            self.status = 'ACTIVE'
+        self.save(update_fields=['current_node_index', 'status', 'updated_at'])

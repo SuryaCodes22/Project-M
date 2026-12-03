@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Copy, Check, Terminal } from 'lucide-react';
 import NodeLayout from '../layout/NodeLayout';
 

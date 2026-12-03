@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Search, Plus, Trash2, CheckCircle2, Archive, FolderGit2, X, Loader2, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GlowCard } from '../ui/GlowCard';
@@ -158,11 +158,9 @@ export default function Projects() {
   };
 
   // Is the analyzed repo already in the user's projects?
-  const isAlreadySaved = useMemo(() => {
-    const url = analysisResult?.url?.toLowerCase();
-    if (!url || !Array.isArray(repositories)) return false;
-    return repositories.some(repo => repo?.github_url?.toLowerCase() === url);
-  }, [analysisResult, repositories]);
+  const savedUrl = analysisResult?.url?.toLowerCase();
+  const isAlreadySaved = Boolean(savedUrl) && Array.isArray(repositories)
+    && repositories.some(repo => repo?.github_url?.toLowerCase() === savedUrl);
 
   const filteredRepos = useMemo(() => {
     if (!Array.isArray(repositories)) return [];
@@ -201,7 +199,7 @@ export default function Projects() {
       {/* Ultra-Sleek Search Bar */}
       <div className="mb-10 animate-fade-up" style={{ animationDelay: '100ms' }}>
         <div className="relative w-full max-w-[480px] group flex items-center">
-          <div className="absolute left-5 flex items-center justify-center pointer-events-none">
+          <div className="absolute left-5 z-10 flex items-center justify-center pointer-events-none">
             <Search size={18} className="text-[#6b7c8a] group-focus-within:text-[#0ea5e9] transition-colors duration-300" />
           </div>
           <input 
@@ -318,13 +316,13 @@ export default function Projects() {
       {/* Import Modal */}
       <AnimatePresence>
         {isImportModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
+          <div className="fixed inset-0 z-50 flex items-start justify-center px-4 py-8 overflow-y-auto">
             <motion.div 
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={!isAnalyzing ? handleCloseModal : undefined}
-              className="absolute inset-0 bg-[#0a0f13]/80 backdrop-blur-sm"
+              className="fixed inset-0 bg-[#0a0f13]/80 backdrop-blur-sm"
             />
             
             <motion.div 
@@ -332,7 +330,7 @@ export default function Projects() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
               transition={{ type: "spring", bounce: 0, duration: 0.5 }}
-              className="relative w-full max-w-[540px] z-10"
+              className="relative w-full max-w-[540px] z-10 my-auto"
             >
               <GlowCard 
                 customSize={true} 

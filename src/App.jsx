@@ -1,4 +1,3 @@
-import React from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import LandingPage from './components/screens/LandingPage';
@@ -39,11 +38,12 @@ function AnimatedRoutes() {
             <Route path="/skills" element={<SkillGraph />} />
             <Route path="/settings" element={<Dashboard />} />
           </Route>
+
+          {/* Full-screen pages (no sidebar), still login-only */}
+          <Route path="/curriculum/:id" element={<CurriculumView />} />
+          <Route path="/preview/:id" element={<CurriculumPreview />} />
+          <Route path="/journeys/new" element={<JourneyCreation />} />
         </Route>
-        
-        <Route path="/curriculum/:id" element={<CurriculumView />} />
-        <Route path="/preview/:id" element={<CurriculumPreview />} />
-        <Route path="/journeys/new" element={<JourneyCreation />} />
       </Routes>
     </AnimatePresence>
   );

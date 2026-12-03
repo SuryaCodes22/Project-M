@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 
 const glowColorMap = {
   primary: { base: 205, spread: 50 },
