@@ -1,41 +1,49 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useParams } from 'react-router-dom';
 import MacroTimeline from '../layout/MacroTimeline';
 import SnakePathTimeline from '../layout/SnakePathTimeline';
-import SetupScreen from './SetupScreen';
-import QuestScreen from './QuestScreen';
-import CodingScreen from './CodingScreen';
-import ResourcesScreen from './ResourcesScreen';
-import FaultInjectionScreen from './FaultInjectionScreen';
+import StepScreen from '../curriculum/StepScreen';
 import AIAssistant from './AIAssistant';
 import api from '../../lib/axios';
 
+function withStatus(nodes, currentIdx) {
+  return nodes.map((n, idx) => ({
+    ...n,
+    status: idx + 1 < currentIdx ? 'completed' : (idx + 1 === currentIdx ? 'active' : 'locked'),
+  }));
+}
+
 export default function CurriculumView() {
   const { id } = useParams();
+  const [journey, setJourney] = useState(null);
   const [nodes, setNodes] = useState([]);
+  const [currentIdx, setCurrentIdx] = useState(1);
+  const [nodeState, setNodeState] = useState({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [activeScreen, setActiveScreen] = useState(null);
 
   useEffect(() => {
     const fetchJourney = async () => {
       try {
         const response = await api.get(`/journeys/${id}/`);
-        const journey = response.data;
-        const currentIdx = journey.current_node_index || 1;
-        
-        // Safely map curriculum nodes
-        const curriculumNodes = journey.curriculum?.nodes || [];
-        const mappedNodes = curriculumNodes.map((n, idx) => ({
-          id: n.id,
-          title: n.title,
-          type: (n.node_type || "RESOURCES").toLowerCase(),
-          status: idx + 1 < currentIdx ? 'completed' : (idx + 1 === currentIdx ? 'active' : 'locked'),
-          fileContext: n.content_payload?.fileContext || undefined
+        const data = response.data;
+        const curriculumNodes = data.curriculum?.nodes || [];
+        setJourney(data);
+        setCurrentIdx(data.current_node_index || 1);
+        setNodeState(data.node_state || {});
+        setNodes(curriculumNodes.map((n) => {
+          const payload = n.content_payload || {};
+          return {
+            ...n,
+            type: (n.node_type || 'RESOURCES').toLowerCase(),
+            fileContext: payload.target?.file || payload.file || payload.fileContext || undefined,
+          };
         }));
-        setNodes(mappedNodes);
       } catch (err) {
-        console.error("Failed to fetch journey:", err);
+        console.error('Failed to fetch journey:', err);
+        setLoadError(err?.response?.status === 404 ? 'This curriculum was not found.' : 'Could not load this curriculum.');
       } finally {
         setLoading(false);
       }
@@ -45,28 +53,34 @@ export default function CurriculumView() {
     }
   }, [id]);
 
+  const timelineNodes = withStatus(nodes, currentIdx);
+
   const handleNodeClick = (node) => {
     setActiveScreen(node);
   };
 
+  // Save a block's interaction (checklist tick, quiz answer, hint opened) for the open step
+  const handleBlockState = (nodeId, blockId, value) => {
+    const key = `b:${blockId}`;
+    const merged = { ...(nodeState[nodeId]?.[key] || {}), ...value };
+    setNodeState((prev) => ({ ...prev, [nodeId]: { ...(prev[nodeId] || {}), [key]: merged } }));
+    api.post(`/journeys/${id}/state/`, { node_id: nodeId, changes: { [key]: merged } })
+      .catch((err) => console.error('Failed to save step progress:', err));
+  };
+
+  const handleServerState = useCallback((nodeId, state) => {
+    if (state) setNodeState((prev) => ({ ...prev, [nodeId]: state }));
+  }, []);
+
   const handleScreenComplete = async () => {
     try {
       const activeIdx = nodes.findIndex(n => n.id === activeScreen.id);
-      
-      // Update backend
-      await api.patch(`/journeys/${id}/`, {
-        current_node_index: activeIdx + 2 // 1-indexed, moving to next node
-      });
-      
-      // Update local state
-      setNodes(prev => {
-        const newNodes = [...prev];
-        newNodes[activeIdx] = { ...newNodes[activeIdx], status: 'completed' };
-        if (activeIdx + 1 < newNodes.length) {
-          newNodes[activeIdx + 1] = { ...newNodes[activeIdx + 1], status: 'active' };
-        }
-        return newNodes;
-      });
+      // Finishing a step you already passed never moves progress backwards
+      const next = Math.max(currentIdx, activeIdx + 2);
+      if (next !== currentIdx) {
+        await api.patch(`/journeys/${id}/`, { current_node_index: next });
+        setCurrentIdx(next);
+      }
       setActiveScreen(null);
     } catch (err) {
       console.error("Failed to update journey progress:", err);
@@ -75,19 +89,26 @@ export default function CurriculumView() {
 
   const renderScreen = () => {
     if (!activeScreen) {
-      return <SnakePathTimeline nodes={nodes} onNodeClick={handleNodeClick} />;
+      return <SnakePathTimeline nodes={timelineNodes} onNodeClick={handleNodeClick} />;
     }
 
-    const ScreenProps = { node: activeScreen, onComplete: handleScreenComplete, onBack: () => setActiveScreen(null) };
+    const index = nodes.findIndex(n => n.id === activeScreen.id);
 
     return (
       <div id="scroll-container" className="flex-1 w-full h-full overflow-y-auto bg-[#0a0f13] relative">
         <div className="w-full min-h-full">
-          {activeScreen.type === 'setup' && <SetupScreen {...ScreenProps} />}
-          {activeScreen.type === 'familiarization' && <QuestScreen {...ScreenProps} />}
-          {activeScreen.type === 'coding' && <CodingScreen {...ScreenProps} />}
-          {activeScreen.type === 'resources' && <ResourcesScreen {...ScreenProps} />}
-          {activeScreen.type === 'fault_injection' && <FaultInjectionScreen {...ScreenProps} />}
+          <StepScreen
+            node={activeScreen}
+            journeyId={id}
+            stepNumber={index + 1}
+            totalSteps={nodes.length}
+            isLast={index === nodes.length - 1}
+            state={nodeState[activeScreen.id]}
+            onBlockState={(blockId, value) => handleBlockState(activeScreen.id, blockId, value)}
+            onServerState={handleServerState}
+            onComplete={handleScreenComplete}
+            onBack={() => setActiveScreen(null)}
+          />
         </div>
       </div>
     );
@@ -101,16 +122,30 @@ export default function CurriculumView() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="flex-1 w-full h-screen bg-[#0a0f13] flex items-center justify-center text-[#88929b] text-[15px]">
+        {loadError}
+      </div>
+    );
+  }
+
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
       className="flex flex-col h-screen overflow-hidden bg-[#0a0f13] w-full"
     >
-      {!activeScreen && <MacroTimeline />}
-      
+      {!activeScreen && (
+        <MacroTimeline
+          title={journey?.curriculum?.title || journey?.title}
+          completed={Math.max(0, currentIdx - 1)}
+          total={nodes.length}
+        />
+      )}
+
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={activeScreen ? activeScreen.id : 'timeline'}

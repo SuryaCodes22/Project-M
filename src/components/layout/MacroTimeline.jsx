@@ -2,7 +2,8 @@ import { ArrowLeft, Share2, Settings } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 
-export default function MacroTimeline() {
+export default function MacroTimeline({ title = 'Curriculum', completed = 0, total = 0 }) {
+  const percent = total ? Math.round((Math.min(completed, total) / total) * 100) : 0;
   return (
     <motion.header 
       initial={{ y: -20, opacity: 0 }}
@@ -23,8 +24,8 @@ export default function MacroTimeline() {
         <div className="w-px h-6 bg-gradient-to-b from-transparent via-[#2a3136] to-transparent hidden md:block"></div>
         
         <div className="flex flex-col gap-0.5 justify-center">
-          <h1 className="text-[16px] md:text-[18px] font-bold tracking-tight text-white">
-            Django E-Commerce API
+          <h1 className="text-[16px] md:text-[18px] font-bold tracking-tight text-white truncate max-w-[50vw]">
+            {title}
           </h1>
         </div>
       </div>
@@ -38,12 +39,12 @@ export default function MacroTimeline() {
             <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-widest">
               <div className="flex items-center gap-2">
                 <span className="text-white">Curriculum</span>
-                <span className="text-[#88929b]">3 / 12</span>
+                <span className="text-[#88929b]">{Math.min(completed, total)} / {total}</span>
               </div>
-              <span className="text-[#0ea5e9] font-black text-[11px]">25%</span>
+              <span className="text-[#0ea5e9] font-black text-[11px]">{percent}%</span>
             </div>
             <div className="w-full h-1 bg-[#1b2024] rounded-full overflow-hidden">
-              <div className="w-1/4 h-full bg-[#0ea5e9] rounded-full shadow-[0_0_10px_rgba(14,165,233,0.5)]" />
+              <div className="h-full bg-[#0ea5e9] rounded-full shadow-[0_0_10px_rgba(14,165,233,0.5)] transition-all duration-500" style={{ width: `${percent}%` }} />
             </div>
           </div>
         </div>

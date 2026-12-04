@@ -17,3 +17,4 @@ structlog
 PyYAML
 pydantic
 pydantic-settings
+json-repair

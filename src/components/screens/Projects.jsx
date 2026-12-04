@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Search, Plus, Trash2, CheckCircle2, Archive, FolderGit2, X, Loader2, AlertCircle } from 'lucide-react';
+import { Search, Plus, Trash2, CheckCircle2, Archive, FolderGit2, X, Loader2, AlertCircle, GraduationCap } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GlowCard } from '../ui/GlowCard';
 import api from '../../lib/axios';
@@ -11,11 +12,14 @@ const GithubIcon = ({ size = 24, className = "" }) => (
 );
 
 export default function Projects() {
+  const location = useLocation();
+  const importUrl = location.state?.importUrl;
   const [searchQuery, setSearchQuery] = useState('');
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  // Arriving from "New journey" with a GitHub URL opens the import box with it filled in
+  const [isImportModalOpen, setIsImportModalOpen] = useState(Boolean(importUrl));
 
   // Analysis State
-  const [repoUrl, setRepoUrl] = useState('');
+  const [repoUrl, setRepoUrl] = useState(importUrl || '');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisResult, setAnalysisResult] = useState(null);
   const [analysisError, setAnalysisError] = useState(null);
@@ -218,7 +222,7 @@ export default function Projects() {
           <div className="flex items-center justify-between px-6 pb-3 mb-2 border-b border-white/5 text-[11px] font-bold text-[#6b7c8a] uppercase tracking-widest">
             <div className="flex-1">Repository</div>
             <div className="w-32 flex justify-end mr-6">Status</div>
-            <div className="w-24 flex justify-end">Actions</div>
+            <div className="w-32 flex justify-end">Actions</div>
           </div>
         )}
 
@@ -269,7 +273,16 @@ export default function Projects() {
                   </div>
                   
                   {/* Actions */}
-                  <div className="flex items-center justify-end gap-1 w-24">
+                  <div className="flex items-center justify-end gap-1 w-32">
+                    {repo.local_path && (
+                      <Link
+                        to={`/projects/${repo.id}/learn`}
+                        className="p-2 text-[#6b7c8a] hover:text-[#0ea5e9] hover:bg-[#0ea5e9]/10 rounded-lg transition-all duration-300"
+                        title="Learn from this project"
+                      >
+                        <GraduationCap size={16} />
+                      </Link>
+                    )}
                     <a 
                       href={repo.github_url} 
                       target="_blank" 

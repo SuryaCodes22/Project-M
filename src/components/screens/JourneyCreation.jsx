@@ -152,8 +152,8 @@ export default function JourneyCreation() {
         console.error("Failed to create journey:", err);
       }
     } else {
-      // Mock for custom GitHub URLs
-      navigate('/dashboard');
+      // A new repo is checked and saved in My Projects first, then turned into a curriculum
+      navigate('/projects', { state: { importUrl: githubUrl.trim() } });
     }
   };
 

@@ -8,6 +8,7 @@ import JourneyCreation from './components/screens/JourneyCreation';
 import Discover from './components/screens/Discover';
 import CurriculumPreview from './components/screens/CurriculumPreview';
 import Projects from './components/screens/Projects';
+import BuildCurriculum from './components/screens/BuildCurriculum';
 import SkillGraph from './components/screens/SkillGraph';
 import AppLayout from './components/layout/AppLayout';
 import { AuthProvider } from './context/AuthContext';
@@ -35,6 +36,7 @@ function AnimatedRoutes() {
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/discover" element={<Discover />} />
             <Route path="/projects" element={<Projects />} />
+            <Route path="/projects/:projectId/learn" element={<BuildCurriculum />} />
             <Route path="/skills" element={<SkillGraph />} />
             <Route path="/settings" element={<Dashboard />} />
           </Route>
