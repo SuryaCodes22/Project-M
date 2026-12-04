@@ -3,8 +3,9 @@
 Learn languages and technologies by rebuilding real projects.
 
 Paste a GitHub repository. Project-M checks whether it's a good project to learn from
-(the **repo analyzer**), saves it to your machine, and turns it into a step-by-step
-learning journey.
+(the **repo analyzer**), saves it to your machine, and the **curriculum builder** turns it
+into a step-by-step course: run it, tour it, learn it, rebuild its parts and fix bugs
+added on purpose, with an AI **guide** beside every step.
 
 ## Tech stack
 
@@ -13,12 +14,16 @@ learning journey.
 | Frontend  | React (Vite), Tailwind CSS, Framer Motion |
 | Backend   | Django, Django REST Framework, SimpleJWT |
 | Database  | PostgreSQL |
-| Jobs      | Celery + Redis (repo analysis, repo download) |
-| AI        | OpenRouter (one review call per analysis) |
+| Jobs      | Celery + Redis (repo analysis, repo download, curriculum builds) |
+| AI        | Free models only: NVIDIA NIM (`nim:` models), OpenRouter as a fallback |
 
 ## Getting started
 
 You need Node 20+, Python 3.12+, PostgreSQL and Redis running locally.
+
+**One click (Windows):** after the first-time setup below, double-click `start-projectm.bat`.
+It checks PostgreSQL and Redis, runs migrations, starts Django, Celery and Vite in one
+Windows Terminal window, and opens http://localhost:5173.
 
 ### 1. Backend
 
@@ -28,7 +33,7 @@ projectmVenv\Scripts\activate          # Windows  (macOS/Linux: source projectmV
 pip install -r backend/requirements.txt
 
 cd backend/core
-copy .env.example .env                  # then fill in DATABASE_URL, OPENROUTER_API_KEY, ...
+copy .env.example .env                  # then fill in DATABASE_URL, NVIDIA_API_KEY, ...
 python manage.py migrate
 python manage.py runserver              # http://localhost:8000
 ```
@@ -60,24 +65,39 @@ To send real emails, set `EMAIL_BACKEND` and the `EMAIL_*` values in `.env`.
 |---------|--------------|
 | `python manage.py test apps` | Run all backend tests |
 | `python manage.py analyzer_benchmark` | Run the analyzer on known repos and compare verdicts (uses GitHub + AI) |
-| `python manage.py seed_db` | Add sample curriculums |
+| `python manage.py curriculum_report --latest` | Quality report for the newest built curriculum (no AI) |
 | `npm run lint` | Lint the frontend |
 | `npm run build` | Production build of the frontend |
 
 ## Project layout
 
 ```
-src/                       React app (screens in src/components/screens)
-src/lib/axios.js           API client (adds the token, renews it when it expires)
-backend/core/core/         Django settings and URLs
-backend/core/apps/users/         Accounts, login, sign-up and reset codes
-backend/core/apps/projects/      Saved projects, repo analyzer, Celery tasks
-backend/core/apps/curriculums/   Curriculums, steps and user journeys
-specs/                     Database and API contracts
-ProjectPlan/               Plans and requirement docs
+src/
+  components/
+    screens/       One file per page (Dashboard, Projects, Analytics, Settings, ...)
+    landing/       The landing page's sections and scroll effects
+    curriculum/    The step page: blocks, code editor, the guide panel
+    layout/        App shell, sidebar, curriculum map, page transitions
+    analytics/     Analytics page parts (target role picker)
+    ui/            Shared pieces: Button, ConfirmDialog, SearchInput, SlideAction, ...
+  context/         Signed-in user (AuthContext)
+  lib/             API client (axios.js), motion rules (motion.js), helpers
+backend/core/
+  core/            Django settings, URLs, Celery app
+  apps/users/        Accounts, login, sign-up and reset codes, settings
+  apps/projects/     Saved projects and the repo analyzer (analyzer/)
+  apps/curriculums/  Curriculums, steps, journeys, the builder (builder/),
+                     the guide (assistant.py), skills and target roles
+  apps/*/tests/      Tests for each app
+specs/             Database and API contracts
+ProjectPlan/       Plans and requirement docs
+start-projectm.bat One-click launcher (Windows)
 ```
 
-Downloaded repositories are stored in `~/.project-m/repositories/`.
+Files on your machine, outside the repo:
+
+- `~/.project-m/repositories/` — your copy of each saved project
+- `~/.project-m/backups/` — originals of files a Build or Break step changed, so they can be restored
 
 ## Security notes
 

@@ -5,6 +5,7 @@ import { GlowCard } from '../ui/GlowCard';
 import { SmartMenu } from '../ui/SmartMenu';
 import { Typewriter } from '../ui/Typewriter';
 import api from '../../lib/axios';
+import ConfirmDialog from '../ui/ConfirmDialog';
 import { useAuth } from '../../context/AuthContext';
 
 const greetingForNow = () => {
@@ -36,13 +37,19 @@ export default function Dashboard() {
     fetchJourneys();
   }, []);
 
-  const deleteJourney = async (id) => {
+  // Removing a curriculum asks first (it deletes progress and undoes the steps' changes)
+  const [removing, setRemoving] = useState(null); // the journey being asked about
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const removeJourney = async () => {
+    setRemoveBusy(true);
     try {
-      await api.delete(`/journeys/${id}/`);
-      const updated = journeys.filter(j => j.id !== id);
-      setJourneys(updated);
-    } catch(err) {
-      console.error("Failed to delete journey", err);
+      await api.delete(`/journeys/${removing.id}/`);
+      setJourneys((list) => list.filter((j) => j.id !== removing.id));
+      setRemoving(null);
+    } catch (err) {
+      console.error("Failed to remove journey", err);
+    } finally {
+      setRemoveBusy(false);
     }
   };
 
@@ -96,11 +103,11 @@ export default function Dashboard() {
                       className="w-full text-left px-4 py-3 text-sm font-medium text-error/90 hover:bg-error/10 hover:text-error transition-colors duration-150 flex items-center gap-2.5"
                       onClick={(e) => {
                         e.stopPropagation();
-                        deleteJourney(journey.id);
+                        setRemoving(journey);
                       }}
                     >
                       <Trash2 size={16} />
-                      Delete Project
+                      Remove from dashboard
                     </button>
                   </SmartMenu>
                 </div>
@@ -156,6 +163,17 @@ export default function Dashboard() {
       </div>
       
       <div className="h-xl w-full"></div>
+
+      <ConfirmDialog
+        open={removing !== null}
+        busy={removeBusy}
+        title="Remove this curriculum from your dashboard?"
+        message={`"${removing?.title || ''}": your progress and chat with the guide are deleted, and any changes its steps made to your copy of the project are undone. The project itself stays, so you can build a new curriculum from it any time.`}
+        confirmText="Remove"
+        danger
+        onConfirm={removeJourney}
+        onCancel={() => setRemoving(null)}
+      />
     </div>
   );
 }

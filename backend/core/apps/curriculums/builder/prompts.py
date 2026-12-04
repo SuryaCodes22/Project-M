@@ -91,8 +91,7 @@ Module rules:
 - Order: foundations first (config/app setup, data models) before code that uses them; follow the dependency list.
 - Every module has at least one lesson and exactly one build. Add a break and/or review when the code offers a good one.
   Never more than 2 lessons in a row.
-- A build target MUST be an existing function or method with real logic (at least 3 lines of body), named exactly
-  as in the notes. The learner will rebuild THAT function after its body is removed. Never ask them to write new files.
+- A build target MUST be one of the functions listed as a good size for a build step, named exactly as listed. The learner will rebuild THAT function after its body is removed. Never ask them to write new files.
 - A break targets a file whose code can be broken realistically (wrong condition, missing check, wrong argument)
   so the app still starts but misbehaves. No syntax errors.
 - Cover the important features of the app; skip trivial files."""
@@ -141,7 +140,7 @@ Write exactly the steps listed in the module plan, in order. Return ONLY JSON:
    "target": "path::Symbol (exactly the plan's target)",
    "contract": {{"signature": "exact signature", "inputs": "...", "returns": "...", "called_by": ["who calls it and when"],
                 "rules": ["behaviour the rebuilt function must have"]}},
-   "blocks": [text (what it does and why it matters), criteria (acceptance checks), hints (3 levels: nudge, where to look, partial solution)]}},
+   "blocks": [text (what it does and why it matters), criteria (acceptance checks), hints (3 levels: nudge, where to look, a partial outline with the key lines left out)]}},
  {{"type": "break", "title": "...", "summary": "...", "minutes": 15,
    "file": "path", "original": "1-6 exact lines copied from the file", "broken": "the same lines with a realistic bug",
    "symptom": "what the learner will see when the app runs",
@@ -152,12 +151,14 @@ Write exactly the steps listed in the module plan, in order. Return ONLY JSON:
 Rules:
 - Never write line numbers. Code blocks name a symbol or quote exact lines.
 - The build target is the plan's target. Do NOT put its full code in the build step (that is the answer);
-  hints may show at most a partial solution.
+  hints may show at most a partial outline: never the whole function or most of its lines (that is the answer).
 - A break title and summary describe what the learner will investigate (e.g. "Nobody can log in"), never the bug or its fix;
   the callout explaining why it broke is only shown after they fix it.
 - "original" must be copied character-for-character from the file and appear there once; "broken" must keep the
   file valid code (the app must still start) but change behaviour.
-- Quizzes test understanding of this code, with exactly one correct answer.
+- Quizzes test understanding of this code, with exactly one correct answer. Wrong options must be as long,
+  as specific and as believable as the right one (the order is shuffled by the app).
+- URLs: use only the app's real URLs from the list given (with their full prefix, e.g. /auth/login).
 - Links only to official documentation of the technologies used."""
 
 
@@ -165,3 +166,18 @@ def repair_note(problems: list[str]) -> str:
     """Appended to a retry: tell the AI exactly what was wrong last time."""
     lines = "\n".join(f"- {p}" for p in problems[:25])
     return f"\n\nYour previous answer had these problems. Fix them:\n{lines}"
+
+
+# ── Review pass ───────────────────────────────────────────────────────────────
+
+REVIEW_SYSTEM = f"""You are a strict technical reviewer checking a lesson module against the REAL code of a repository.
+{DATA_RULE}
+Find statements that are wrong for THIS code: wrong behaviour, wrong names, wrong URLs (only the real URLs given
+exist), wrong order of operations, claims about code that isn't there, quiz answers or explanations that are wrong,
+notes that describe lines the code block doesn't show. Also fix every problem listed by the automatic checks.
+Do not rewrite for style. Do not touch code. If everything is correct, return no fixes.
+
+Return ONLY JSON:
+{{"fixes": [{{"step": 0, "block": "b2 (or null for the step's title/summary/symptom/contract)",
+            "find": "the exact wrong text, copied character-for-character (short, but unique)",
+            "replace": "the corrected text", "why": "one sentence"}}]}}"""

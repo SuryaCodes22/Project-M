@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bug, Check, Clock, FileCode2, GitCompare, Hammer, Loader2, RotateCcw, ShieldCheck, Syringe, Wand2,
+  Bug, Check, Clock, Code2, FileCode2, GitCompare, Hammer, Loader2, Lock, RotateCcw, ShieldCheck, Syringe, Wand2,
 } from 'lucide-react';
 import NodeLayout from '../layout/NodeLayout';
 import BlockList from './blocks';
 import { STEP_LABELS, blockHeading, langFromFile, stepBlocks } from './utils';
 import CodeView from './CodeView';
+import CodeEditor from './CodeEditor';
 import Markdown from './Markdown';
 import api from '../../lib/axios';
 
@@ -54,6 +55,21 @@ function useWorkspace(journeyId, node, onServerState) {
     }
   };
   return { run, busy, error };
+}
+
+// Where the editor will be, before the step's button opens it
+function EditorLocked({ text, action, busy, onClick, tone }) {
+  return (
+    <div className="border border-dashed border-[#2a3136] rounded-md bg-[#111518] px-5 py-8 flex flex-col items-center text-center gap-3">
+      <div className="flex items-center gap-2 font-mono text-[12px] uppercase tracking-wider text-[#88929b]">
+        <Lock size={14} /> Code editor
+      </div>
+      <p className="text-[14px] text-[#88929b] max-w-[460px]">{text}</p>
+      {action && (
+        <ActionButton icon={Code2} tone={tone} busy={busy} onClick={onClick}>{action}</ActionButton>
+      )}
+    </div>
+  );
 }
 
 function BuildPanel({ node, journeyId, state, onServerState }) {
@@ -124,7 +140,7 @@ function BuildPanel({ node, journeyId, state, onServerState }) {
       <div className="border-t border-[#2a3136] pt-5">
         <p className="text-[14px] text-[#88929b] mb-3">
           {ws.status === 'started'
-            ? 'The function body was removed from your copy. Open the file, write it again, then run the app to test it.'
+            ? 'The function body was removed from your copy. Write it again in the editor below (or in your own editor), save, then run the app to test it.'
             : target.stub
               ? 'We remove the function body from your copy of the project (the rest stays). You write it again.'
               : 'Delete the body of this function in your copy, then write it again.'}
@@ -146,6 +162,25 @@ function BuildPanel({ node, journeyId, state, onServerState }) {
         </div>
         {error && <p className="mt-3 text-[14px] text-[#f87171]">{error}</p>}
       </div>
+
+      {/* Until the code is removed the file still holds the answer, so the editor waits for "start" */}
+      {(ws.status === 'started' || !target.stub) ? (
+        <CodeEditor
+          journeyId={journeyId}
+          nodeId={node.id}
+          firstFile={target.file}
+          focusText={ws.status === 'started' ? 'TODO(Project-M)' : undefined}
+          reloadKey={ws.status}
+        />
+      ) : (
+        <EditorLocked
+          text={`Write ${target.symbol} right here in the browser. The editor opens when the old code is removed: until then the file still holds the answer.`}
+          action="Remove the code and open the editor"
+          tone="primary"
+          busy={busy === 'start'}
+          onClick={() => run('start')}
+        />
+      )}
 
       {comparison && (
         <div>
@@ -227,6 +262,18 @@ function BreakPanel({ node, journeyId, state, onServerState, reveal, setReveal }
       {check && <p className={`text-[14px] ${check.fixed ? 'text-[#34d399]' : 'text-[#facc15]'}`}>{check.message}</p>}
       {error && <p className="text-[14px] text-[#f87171]">{error}</p>}
 
+      {(broken || fixed) ? (
+        <CodeEditor journeyId={journeyId} nodeId={node.id} firstFile={payload.file} reloadKey={ws.status} />
+      ) : (
+        <EditorLocked
+          text="Fix the bug right here in the browser. The editor opens once the bug is in your copy."
+          action="Add the bug and open the editor"
+          tone="danger"
+          busy={busy === 'inject'}
+          onClick={() => run('inject')}
+        />
+      )}
+
       {reveal && (
         <div className="flex flex-col gap-4">
           <div className="min-w-0">
@@ -272,8 +319,42 @@ export default function StepScreen({
     return items.length > 1 ? items : [];
   }, [blocks, type]);
 
+  // Follow the reading position: the section under a line 30% down the view is the current one
+  const jumping = useRef(null);
+  const jumpTimer = useRef(0);
+  useEffect(() => {
+    const box = document.getElementById('scroll-container');
+    if (!box || toc.length === 0) return undefined;
+    const sectionOf = (id) => document.getElementById(id === 'panel' ? 'step-panel' : id);
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      if (jumping.current) return; // a click is scrolling to its section: don't flicker on the way
+      const line = box.getBoundingClientRect().top + box.clientHeight * 0.3;
+      let current = toc[0].id;
+      for (const item of toc) {
+        const el = sectionOf(item.id);
+        if (el && el.getBoundingClientRect().top <= line) current = item.id;
+      }
+      if (box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 4) current = toc[toc.length - 1].id;
+      setActiveSection(current);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(update); };
+    const onScrollEnd = () => { jumping.current = null; };
+    box.addEventListener('scroll', onScroll, { passive: true });
+    box.addEventListener('scrollend', onScrollEnd);
+    return () => {
+      box.removeEventListener('scroll', onScroll);
+      box.removeEventListener('scrollend', onScrollEnd);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [toc]);
+
   const jump = (id) => {
     setActiveSection(id);
+    jumping.current = id;
+    clearTimeout(jumpTimer.current);
+    jumpTimer.current = setTimeout(() => { jumping.current = null; }, 1000); // browsers without 'scrollend'
     document.getElementById(id === 'panel' ? 'step-panel' : id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 

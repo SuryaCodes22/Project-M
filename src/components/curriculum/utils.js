@@ -42,3 +42,17 @@ export function blockHeading(block) {
     flow: 'How it flows', terms: 'Key terms', diff: 'Suggested change', links: 'Read more', criteria: 'Done when',
   }[block.type] || null;
 }
+
+// Monaco language id for a file path (the in-browser editor)
+const MONACO_LANGUAGES = {
+  py: 'python', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+  ts: 'typescript', tsx: 'typescript', html: 'html', htm: 'html', css: 'css', scss: 'scss',
+  json: 'json', md: 'markdown', go: 'go', java: 'java', rb: 'ruby', php: 'php', rs: 'rust',
+  yml: 'yaml', yaml: 'yaml', sh: 'shell', sql: 'sql', c: 'c', h: 'c', cpp: 'cpp', cs: 'csharp',
+  kt: 'kotlin', swift: 'swift', xml: 'xml', toml: 'ini', ini: 'ini', cfg: 'ini',
+};
+
+export function monacoLanguage(path = '') {
+  const ext = path.split('.').pop().toLowerCase();
+  return MONACO_LANGUAGES[ext] || 'plaintext';
+}

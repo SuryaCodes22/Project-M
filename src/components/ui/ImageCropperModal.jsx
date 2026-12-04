@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import Cropper from 'react-easy-crop';
 import { X, Check } from 'lucide-react';
 import { motion } from 'framer-motion';
+import Button from './Button';
 
 // Helper to get cropped image
 const createImage = (url) =>
@@ -114,18 +115,12 @@ export const ImageCropperModal = ({ isOpen, imageSrc, aspect, onCropDone, onCanc
 
         {/* Simple Footer */}
         <div className="px-4 py-3 bg-[#13171a] border-t border-[#3e4850] flex items-center justify-end gap-2">
-          <button 
-            onClick={onCancel}
-            className="px-4 py-1.5 text-xs font-semibold text-[#dee3e9] bg-transparent border border-[#3e4850] hover:bg-white/5 transition-colors rounded-sm"
-          >
+          <Button variant="secondary" size="sm" onClick={onCancel}>
             Cancel
-          </button>
-          <button 
-            onClick={handleDone}
-            className="px-4 py-1.5 text-xs font-semibold text-white bg-[#0ea5e9] hover:bg-[#0284c7] border border-[#0ea5e9] transition-colors rounded-sm flex items-center gap-1"
-          >
-            <Check size={14} /> Confirm
-          </button>
+          </Button>
+          <Button size="sm" icon={Check} onClick={handleDone}>
+            Confirm
+          </Button>
         </div>
       </motion.div>
     </div>

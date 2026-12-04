@@ -117,6 +117,7 @@ class RepoSnapshot:
     run_files: list[str]
     facts: dict
     skipped_over_budget: list[str] = field(default_factory=list)
+    routes: list[dict] = field(default_factory=list)
 
     @property
     def teachable(self) -> list[SourceFile]:
@@ -192,6 +193,14 @@ def python_symbols(path: str, text: str) -> list[Symbol]:
 _JS_HEADERS = [
     re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*(?P<name>[A-Za-z_$][\w$]*)\s*[(<]"),
     re.compile(r"^\s*(?:export\s+)?(?:const|let|var)\s+(?P<name>[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)"),
+    # const register = catchAsync(async (req, res) => {...})  /  memo(function Card() {...})
+    re.compile(r"^\s*(?:export\s+)?(?:const|let|var)\s+(?P<name>[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*[\w$.]+(?:<[^>]*>)?\(\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)"),
+    # exports.login = async (req, res) => {  /  module.exports.login = function () {
+    re.compile(r"^\s*(?:module\.)?exports\.(?P<name>[A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)"),
+    # userSchema.methods.isPasswordMatch = async function () {  /  Foo.prototype.bar = (x) => {
+    re.compile(r"^\s*(?!module\.exports\.|exports\.)[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\.(?P<name>[A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)"),
+    # object methods: login: async (req, res) => {  /  login: function () {
+    re.compile(r"^\s*(?P<name>[A-Za-z_$][\w$]*)\s*:\s*(?:async\s+)?(?:function\b[^(]*\(|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)"),
     re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+(?P<name>[A-Za-z_$][\w$]*)"),
     re.compile(r"^\s*(?:public\s+|private\s+|protected\s+|static\s+|async\s+|readonly\s+|override\s+)*(?P<name>[A-Za-z_$][\w$]*)\s*\([^;{}]*\)\s*(?::\s*[^{;=]+)?\{\s*$"),
 ]
@@ -255,10 +264,28 @@ def brace_symbols(path: str, text: str, language: str) -> list[Symbol]:
         match = next((m for m in (h.match(line) for h in headers) if m), None)
         if not match or match.group("name") in _NOT_NAMES:
             continue
-        # find the opening brace on this line or the next 3
+        # find the opening brace of the body on this line or the next 3, skipping the parameter
+        # list (destructured params like ({ a, b }) contain braces too)
         open_pos = -1
+        header_end = offsets[min(idx + 3, len(lines) - 1)] + len(lines[min(idx + 3, len(lines) - 1)])
+        search_from = offsets[idx] + match.start("name")
+        arrow = clean.find("=>", search_from, header_end)
+        if arrow != -1 and "{" not in clean[search_from:arrow].split("(", 1)[0]:
+            search_from = arrow + 2
+        elif not re.search(r"\b(class|interface|struct|enum|record|object|trait|impl)\b", line):
+            # the parameter list is the one after `function` when there is one (memo(function Card(...) {)
+            keyword = re.compile(r"\bfunction\b").search(clean, search_from, header_end)
+            paren = clean.find("(", keyword.end() if keyword else search_from, header_end)
+            if paren != -1 and "{" not in clean[search_from:paren]:
+                depth_p, q = 0, paren
+                while q < header_end:
+                    depth_p += {"(": 1, ")": -1}.get(clean[q], 0)
+                    if depth_p == 0:
+                        search_from = q + 1
+                        break
+                    q += 1
         for k in range(idx, min(idx + 4, len(lines))):
-            start_at = offsets[k] + (match.start("name") if k == idx else 0)
+            start_at = max(offsets[k], search_from)
             p = clean.find("{", start_at, offsets[k] + len(lines[k]) + 1)
             if p != -1:
                 open_pos = p
@@ -472,8 +499,13 @@ def read_repo(root: str | Path) -> RepoSnapshot:
     if readme_path:
         run_files.insert(0, readme_path)
 
-    return RepoSnapshot(root=root, files=files, readme=readme, run_files=run_files[:14],
+    snap = RepoSnapshot(root=root, files=files, readme=readme, run_files=run_files[:14],
                         facts=_run_facts(files), skipped_over_budget=skipped)
+    from .routes import extract_routes, route_lines  # routes.py imports this module
+    snap.routes = extract_routes(snap)
+    if snap.routes:
+        snap.facts["routes"] = route_lines(snap.routes)
+    return snap
 
 
 def stub_language(language: str) -> str | None:

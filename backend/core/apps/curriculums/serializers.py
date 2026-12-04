@@ -3,7 +3,7 @@ from django.db.models import Q
 
 from apps.projects.models import UserProject
 
-from .models import Curriculum, CurriculumBuild, CurriculumNode, UserJourney
+from .models import AssistantMessage, Curriculum, CurriculumBuild, CurriculumNode, UserJourney
 
 # Kept on the server: the author's code for a Build step (sent only by the compare action)
 HIDDEN_PAYLOAD_KEYS = ('solution',)
@@ -110,6 +110,24 @@ class CurriculumBuildSerializer(serializers.ModelSerializer):
         return project
 
 
+class AssistantMessageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AssistantMessage
+        fields = ['id', 'role', 'content', 'created_at']
+
+
+class AssistantAskSerializer(serializers.Serializer):
+    node_id = serializers.UUIDField()
+    message = serializers.CharField(max_length=2000, trim_whitespace=True)
+
+
+class FileSaveSerializer(serializers.Serializer):
+    node_id = serializers.UUIDField()
+    path = serializers.CharField(max_length=512)
+    content = serializers.CharField(allow_blank=True, trim_whitespace=False, max_length=1_000_000)
+    version = serializers.CharField(max_length=64)
+
+
 class NodeStateSerializer(serializers.Serializer):
     node_id = serializers.UUIDField()
     changes = serializers.DictField()
@@ -124,3 +142,4 @@ class NodeStateSerializer(serializers.Serializer):
 class WorkspaceActionSerializer(serializers.Serializer):
     node_id = serializers.UUIDField()
     action = serializers.ChoiceField(choices=['start', 'compare', 'restore', 'inject', 'check'])
+

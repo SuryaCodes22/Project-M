@@ -86,8 +86,13 @@ class CurriculumPermissionTest(TestCase):
         self.assertEqual(len(resp.data), 1)
 
     def test_hidden_curriculums_are_not_listed(self):
-        make_curriculum(public=False)
+        hidden = make_curriculum(public=False)
         self.assertEqual(len(self.api.get("/api/v1/curriculums/").data), 1)
+        # not even for admins: the list is the public catalogue
+        admin = User.objects.create_user(username="ada", email="ada@example.com", password="Quiet-Harbor-42", is_staff=True)
+        self.api.force_authenticate(admin)
+        self.assertEqual(len(self.api.get("/api/v1/curriculums/").data), 1)
+        self.assertEqual(self.api.get(f"/api/v1/curriculums/{hidden.id}/").status_code, 200)
 
     def test_normal_users_cannot_create_curriculums_or_edit_steps(self):
         self.api.force_authenticate(self.user)

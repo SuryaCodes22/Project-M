@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { createPortal } from 'react-dom';
-import { motion } from 'framer-motion';
-import { Activity, Flame, TrendingUp, Target, Map, Zap, Play, ChevronDown, Plus, X } from 'lucide-react';
-import { GlowCard } from '../ui/GlowCard';
+import { Activity, Flame, TrendingUp, Target, Map, Zap, Play, ChevronDown } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import api from '../../lib/axios';
+import { useAuth } from '../../context/AuthContext';
+import RolePicker from '../analytics/RolePicker';
 
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts/umd/Recharts';
 import { ActivityCalendar } from 'react-activity-calendar';
@@ -51,36 +52,57 @@ const CustomRadarTooltip = ({ active, payload, label }) => {
   return null;
 };
 
-function SkillGraphContent() {
-  const [selectedYear, setSelectedYear] = useState(2026);
-  const [selectedTarget, setSelectedTarget] = useState('Senior Frontend');
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+const GAP_STYLES = [
+  { color: 'text-red-400', bg: 'bg-red-400/10' },
+  { color: 'text-orange-400', bg: 'bg-orange-400/10' },
+  { color: 'text-amber-400', bg: 'bg-amber-400/10' },
+];
+
+// Activity level (colour) for a day's count
+const levelFor = (count) => (count === 0 ? 0 : count <= 2 ? 1 : count <= 5 ? 2 : count <= 9 ? 3 : 4);
+
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function AnalyticsContent() {
+  const navigate = useNavigate();
+  const thisYear = new Date().getFullYear();
+  const [selectedYear, setSelectedYear] = useState(thisYear);
+  const { user, updateProfile } = useAuth();
+  const [pickedRole, setPickedRole] = useState(null); // chosen here before the save comes back
   const [isYearDropdownOpen, setIsYearDropdownOpen] = useState(false);
   const [hoveredActivity, setHoveredActivity] = useState(null);
-  
-  // Custom Target Modal State
-  const [isAddTargetModalOpen, setIsAddTargetModalOpen] = useState(false);
-  const [newTargetData, setNewTargetData] = useState({
-    name: '',
-    scores: { 'React / Next.js': 50, 'State Mgmt': 50, 'UI / UX': 50, 'Performance': 50, 'Testing': 50, 'Architecture': 50 }
-  });
-  
-  // Dynamic Target Roles State
-  const [targetRoles, setTargetRoles] = useState({
-    'Senior Frontend': { 'React / Next.js': 90, 'State Mgmt': 80, 'UI / UX': 70, 'Performance': 85, 'Testing': 75, 'Architecture': 80 },
-    'Full Stack Lead': { 'React / Next.js': 80, 'State Mgmt': 70, 'UI / UX': 50, 'Performance': 70, 'Testing': 70, 'Architecture': 85 },
-    'Backend Master': { 'React / Next.js': 40, 'State Mgmt': 50, 'UI / UX': 30, 'Performance': 90, 'Testing': 85, 'Architecture': 95 },
-  });
+  const [profile, setProfile] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
 
-  const targetDropdownRef = useRef(null);
+  // The learner's skills, XP, streak and activity for the chosen year
+  useEffect(() => {
+    let cancelled = false;
+    api.get('/skills/profile/', { params: { year: selectedYear } })
+      .then(({ data }) => { if (!cancelled) { setProfile(data); setLoadError(''); } })
+      .catch(() => { if (!cancelled) setLoadError("Couldn't load your skills. Refresh to try again."); });
+    return () => { cancelled = true; };
+  }, [selectedYear]);
+
+  // The target role: picked from the role catalog, saved in the learner's settings
+  const roles = useMemo(() => profile?.roles || [], [profile]);
+  const selectedTarget = pickedRole || user?.preferences?.target_role || profile?.target_role || 'Full Stack Developer';
+  const targetRoles = useMemo(() => Object.fromEntries(roles.map((r) => [r.name, r.scores])), [roles]);
+  const chooseRole = async (name) => {
+    setPickedRole(name);
+    setSaveError('');
+    try {
+      await updateProfile({ preferences: { target_role: name } });
+    } catch {
+      setSaveError("Couldn't save your target role. Try again.");
+    }
+  };
+
   const yearDropdownRef = useRef(null);
 
   // Close custom dropdowns when clicking outside
   useEffect(() => {
     const handleClickOutside = (event) => {
-      if (targetDropdownRef.current && !targetDropdownRef.current.contains(event.target)) {
-        setIsDropdownOpen(false);
-      }
       if (yearDropdownRef.current && !yearDropdownRef.current.contains(event.target)) {
         setIsYearDropdownOpen(false);
       }
@@ -103,80 +125,78 @@ function SkillGraphContent() {
     setHoveredActivity(null);
   };
   
-  const handleSaveTarget = () => {
-    if (!newTargetData.name.trim()) return;
-    setTargetRoles(prev => ({
-      ...prev,
-      [newTargetData.name]: newTargetData.scores
-    }));
-    setSelectedTarget(newTargetData.name);
-    setIsAddTargetModalOpen(false);
-    // Reset form
-    setNewTargetData({
-      name: '',
-      scores: { 'React / Next.js': 50, 'State Mgmt': 50, 'UI / UX': 50, 'Performance': 50, 'Testing': 50, 'Architecture': 50 }
-    });
-  };
-
   const radarData = useMemo(() => {
-    const baseCurrent = { 'React / Next.js': 85, 'State Mgmt': 60, 'UI / UX': 90, 'Performance': 40, 'Testing': 30, 'Architecture': 65 };
     const targetMap = targetRoles[selectedTarget];
-    
-    return Object.keys(baseCurrent).map(subject => ({
-      subject,
-      current: baseCurrent[subject],
-      target: targetMap ? targetMap[subject] : 0,
+    return (profile?.skills || []).map((s) => ({
+      subject: s.name,
+      current: s.score,
+      target: targetMap ? targetMap[s.key] || 0 : 0,
       fullMark: 100
     }));
-  }, [selectedTarget, targetRoles]);
+  }, [profile, selectedTarget, targetRoles]);
 
-  // Activity Calendar Data Generator (Always 365 days to prevent layout shifts)
+  // Activity calendar: this year shows the last 12 months, other years the whole year
   const activityData = useMemo(() => {
+    const counts = Object.fromEntries((profile?.activity?.days || []).map((d) => [d.date, d.count]));
     const data = [];
-    const baseDate = selectedYear === 2026 ? new Date() : new Date(`${selectedYear}-12-31T12:00:00Z`);
-    
+    const end = selectedYear === thisYear ? new Date() : new Date(selectedYear, 11, 31);
     for (let i = 364; i >= 0; i--) {
-      const date = new Date(baseDate);
+      const date = new Date(end);
       date.setDate(date.getDate() - i);
-      
-      let level = 0;
-      let count = 0;
-      if (Math.random() > 0.6) { level = 1; count = Math.floor(Math.random() * 3) + 1; }
-      if (Math.random() > 0.8) { level = 2; count = Math.floor(Math.random() * 4) + 4; }
-      if (Math.random() > 0.95) { level = 3; count = Math.floor(Math.random() * 5) + 8; }
-      if (Math.random() > 0.98) { level = 4; count = Math.floor(Math.random() * 10) + 12; }
-      
-      data.push({
-        date: date.toISOString().split('T')[0],
-        count: count,
-        level: level
-      });
+      const day = isoDay(date);
+      const count = counts[day] || 0;
+      data.push({ date: day, count, level: levelFor(count) });
     }
     return data;
-  }, [selectedYear]);
+  }, [profile, selectedYear, thisYear]);
 
   // Calculate total activities for the fixed footer
   const totalActivities = useMemo(() => {
     return activityData.reduce((sum, day) => sum + day.count, 0);
   }, [activityData]);
 
+  // The skills furthest below the chosen target, with the next step that practises each
+  const growthAreas = useMemo(() => {
+    const target = targetRoles[selectedTarget] || {};
+    if (!profile || profile.totals.steps_done === 0) return []; // nothing learned yet: no gaps to rank
+    return profile.skills
+      .map((s) => ({ ...s, gap: Math.max(0, (target[s.key] || 0) - s.score), next: profile.next_by_skill?.[s.key] }))
+      .filter((s) => s.gap > 0)
+      .sort((a, b) => b.gap - a.gap)
+      .slice(0, 3);
+  }, [profile, selectedTarget, targetRoles]);
+
+  const focus = profile?.focus;
+  const xp = profile?.xp;
+  const years = profile?.activity?.years || [thisYear];
+
   return (
     <div className="flex-1 p-8 md:p-12 lg:px-16 w-full max-w-[1400px] mx-auto min-h-full relative pb-24">
       
       {/* 1. Ultra-Minimalist Actionable Telemetry Bar */}
       <div className="mb-16">
-        <h1 className="text-[32px] font-semibold tracking-tight text-white mb-8">Learning Analytics</h1>
+        <h1 className="text-[32px] md:text-[42px] font-bold tracking-tight leading-tight text-white mb-8">Learning Analytics</h1>
         
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 pb-8 border-b border-[#1b2024]">
           {/* Metric 1: Current Focus */}
-          <div className="flex flex-col gap-1.5 border-l-[3px] border-[#0ea5e9] pl-5 group cursor-pointer">
+          <div
+            onClick={() => focus && navigate(`/curriculum/${focus.journey_id}`)}
+            title={focus ? `${focus.curriculum}: ${focus.step_title}` : undefined}
+            className="flex flex-col gap-1.5 border-l-[3px] border-[#0ea5e9] pl-5 group cursor-pointer min-w-0"
+          >
             <span className="text-[11px] font-bold text-[#6b7c8a] tracking-widest uppercase flex items-center gap-1.5">
               <Target size={14} className="text-[#0ea5e9]" />
               Current Focus
             </span>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-[24px] font-bold text-white tracking-tight leading-none group-hover:text-[#0ea5e9] transition-colors">Architecture</span>
-              <span className="text-[11px] font-bold text-[#0ea5e9] bg-[#0ea5e9]/10 px-2 py-0.5 rounded-full uppercase">Module 4</span>
+            <div className="flex items-baseline gap-2 mt-1 min-w-0">
+              <span className="text-[24px] font-bold text-white tracking-tight leading-none group-hover:text-[#0ea5e9] transition-colors truncate">
+                {focus ? (focus.skills[0] || focus.module_title) : 'Nothing yet'}
+              </span>
+              {focus && (
+                <span className="text-[11px] font-bold text-[#0ea5e9] bg-[#0ea5e9]/10 px-2 py-0.5 rounded-full uppercase whitespace-nowrap">
+                  {focus.module_index ? `Module ${focus.module_index}` : 'Start'}
+                </span>
+              )}
             </div>
           </div>
           
@@ -187,9 +207,9 @@ function SkillGraphContent() {
               Curriculum Progress
             </span>
             <div className="flex items-center gap-3 mt-1">
-              <span className="text-[26px] font-bold text-white tracking-tight leading-none group-hover:text-[#22c55e] transition-colors">85<span className="text-[#6b7c8a] text-[16px] font-medium ml-0.5">%</span></span>
+              <span className="text-[26px] font-bold text-white tracking-tight leading-none group-hover:text-[#22c55e] transition-colors">{focus?.percent ?? 0}<span className="text-[#6b7c8a] text-[16px] font-medium ml-0.5">%</span></span>
               <div className="w-20 h-1.5 bg-[#1b2024] rounded-full overflow-hidden">
-                <div className="h-full bg-[#22c55e] w-[85%] shadow-[0_0_10px_rgba(34,197,94,0.5)]"></div>
+                <div className="h-full bg-[#22c55e] shadow-[0_0_10px_rgba(34,197,94,0.5)]" style={{ width: `${focus?.percent ?? 0}%` }}></div>
               </div>
             </div>
           </div>
@@ -199,11 +219,13 @@ function SkillGraphContent() {
             <span className="text-[11px] font-bold text-[#6b7c8a] tracking-widest uppercase flex items-center gap-1.5">
               <Flame size={14} className="text-[#f59e0b]" />
               Learning Streak
-              <span className="px-1.5 py-[1px] rounded-[4px] bg-[#f59e0b]/15 text-[#f59e0b] text-[9px] font-extrabold uppercase tracking-wider ml-1">1.5x Boost</span>
+              {profile?.streak?.best > 0 && (
+                <span className="px-1.5 py-[1px] rounded-[4px] bg-[#f59e0b]/15 text-[#f59e0b] text-[9px] font-extrabold uppercase tracking-wider ml-1">Best {profile.streak.best}</span>
+              )}
             </span>
             <div className="flex items-baseline gap-1.5 mt-1">
-              <span className="text-[26px] font-bold text-white tracking-tight leading-none group-hover:text-[#f59e0b] transition-colors">14</span>
-              <span className="text-[14px] text-[#88929b] font-medium">days</span>
+              <span className="text-[26px] font-bold text-white tracking-tight leading-none group-hover:text-[#f59e0b] transition-colors">{profile?.streak?.current ?? 0}</span>
+              <span className="text-[14px] text-[#88929b] font-medium">{profile?.streak?.current === 1 ? 'day' : 'days'}</span>
             </div>
           </div>
           
@@ -214,8 +236,10 @@ function SkillGraphContent() {
               Total Experience
             </span>
             <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-[26px] font-bold text-white tracking-tight leading-none group-hover:text-[#8b5cf6] transition-colors">14,250</span>
-              <span className="text-[12px] font-medium text-[#8b5cf6] bg-[#8b5cf6]/10 px-2 py-0.5 rounded-full whitespace-nowrap">5,750 to Level Up</span>
+              <span className="text-[26px] font-bold text-white tracking-tight leading-none group-hover:text-[#8b5cf6] transition-colors">{(xp?.total ?? 0).toLocaleString()}</span>
+              <span className="text-[12px] font-medium text-[#8b5cf6] bg-[#8b5cf6]/10 px-2 py-0.5 rounded-full whitespace-nowrap">
+                {xp ? `Level ${xp.level} · ${(xp.xp_for_next - xp.xp_in_level).toLocaleString()} to Level ${xp.level + 1}` : 'Level 1'}
+              </span>
             </div>
           </div>
         </div>
@@ -234,43 +258,8 @@ function SkillGraphContent() {
               </h3>
               <p className="text-[13px] text-[#6b7c8a] mt-1 mb-4">You vs. Target Role</p>
               
-              {/* Dropdown & Add Button Row */}
-              <div className="flex items-center gap-3">
-                {/* Custom Web App Themed Dropdown (Squared Minimalist) */}
-                <div className="relative z-20" ref={targetDropdownRef}>
-                  <button 
-                    onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                    className="flex items-center justify-between w-[160px] sm:w-[200px] bg-[#0f1418]/40 backdrop-blur-md border border-[#3e4850]/50 hover:border-[#3e4850] px-3.5 py-2 rounded-md transition-all shadow-sm"
-                  >
-                    <span className="text-[13px] font-semibold text-[#e2e8f0] tracking-tight">{selectedTarget}</span>
-                    <ChevronDown size={14} className={`text-[#6b7c8a] transition-transform duration-200 ${isDropdownOpen ? 'rotate-180' : ''}`} />
-                  </button>
-                  
-                  {isDropdownOpen && (
-                    <div className="absolute top-[calc(100%+8px)] left-0 w-full bg-[#1b2024] border border-[#3e4850]/50 rounded-md shadow-xl overflow-hidden z-50 py-1.5">
-                      {Object.keys(targetRoles).map((t) => (
-                        <button
-                          key={t}
-                          onClick={() => { setSelectedTarget(t); setIsDropdownOpen(false); }}
-                          className={`w-full text-left px-4 py-2 text-[13px] font-medium transition-colors ${selectedTarget === t ? 'bg-[#0ea5e9]/10 text-[#0ea5e9]' : 'text-[#88929b] hover:bg-[#2a3136] hover:text-white'}`}
-                        >
-                          {t}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Add New Target Button */}
-                <button 
-                  onClick={() => setIsAddTargetModalOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#0f1418]/40 backdrop-blur-md border border-[#3e4850]/50 hover:bg-[#1b2024] hover:border-[#0ea5e9]/50 text-[#88929b] hover:text-[#0ea5e9] transition-all shadow-sm group"
-                  title="Create New Target Profile"
-                >
-                  <Plus size={14} className="group-hover:scale-110 transition-transform" />
-                  <span className="text-[12px] font-semibold tracking-wide hidden sm:block">Add</span>
-                </button>
-              </div>
+              <RolePicker roles={roles} value={selectedTarget} onChange={chooseRole} />
+              {saveError && <p className="text-[12px] text-[#f87171] mt-2">{saveError}</p>}
             </div>
             
             {/* Legend */}
@@ -344,7 +333,7 @@ function SkillGraphContent() {
                 
                 {isYearDropdownOpen && (
                   <div className="absolute top-[calc(100%+8px)] right-0 w-full bg-[#1b2024] border border-[#3e4850]/50 rounded-md shadow-xl overflow-hidden z-50 py-1.5">
-                    {[2026, 2025, 2024, 2023].map((year) => (
+                    {years.map((year) => (
                       <button
                         key={year}
                         onClick={() => { setSelectedYear(year); setIsYearDropdownOpen(false); }}
@@ -360,7 +349,7 @@ function SkillGraphContent() {
 
             <div 
               className="w-full overflow-x-auto overflow-y-hidden pb-4"
-              dir={selectedYear === 2026 ? "rtl" : "ltr"}
+              dir={selectedYear === thisYear ? "rtl" : "ltr"}
             >
               <div dir="ltr" className="inline-block min-w-max">
                 <ActivityCalendar 
@@ -394,7 +383,7 @@ function SkillGraphContent() {
             {/* Fixed Footer for Heatmap */}
             <div className="flex items-center justify-between mt-2 px-2">
               <span className="text-[12px] text-[#88929b] font-medium tracking-wide">
-                <span className="text-white font-bold">{totalActivities}</span> activities in {selectedYear === 2026 ? 'the last 12 months' : selectedYear}
+                <span className="text-white font-bold">{totalActivities}</span> activities in {selectedYear === thisYear ? 'the last 12 months' : selectedYear}
               </span>
               
               <div className="flex items-center gap-1.5 text-[11px] text-[#6b7c8a] font-medium">
@@ -417,12 +406,24 @@ function SkillGraphContent() {
             </h3>
             
             <div className="flex flex-col gap-0 border-t border-[#1b2024]">
-              {[
-                { name: 'Testing & Mocking', gap: '45% Gap', module: 'Module 7', color: 'text-red-400', bg: 'bg-red-400/10' },
-                { name: 'Performance Optimization', gap: '45% Gap', module: 'Module 9', color: 'text-orange-400', bg: 'bg-orange-400/10' },
-                { name: 'State Management (Zustand)', gap: '20% Gap', module: 'Module 3', color: 'text-amber-400', bg: 'bg-amber-400/10' },
-              ].map((topic, i) => (
-                <div key={i} className="group relative py-5 border-b border-[#1b2024] flex items-center justify-between hover:bg-[#161b1f] transition-colors px-4 -mx-4 rounded-lg cursor-pointer">
+              {loadError && <p className="py-5 text-[14px] text-[#f87171]">{loadError}</p>}
+              {profile && growthAreas.length === 0 && (
+                <p className="py-5 text-[14px] text-[#88929b]">
+                  {profile.totals.steps_done === 0
+                    ? 'Finish your first steps in a curriculum to see where to grow next.'
+                    : `You meet the ${selectedTarget} target in every skill. Pick a harder target to keep growing.`}
+                </p>
+              )}
+              {growthAreas.map((s, i) => ({
+                name: s.name, gap: `${s.gap}% Gap`, module: s.next ? s.next.module_title : 'No step left',
+                next: s.next, ...GAP_STYLES[i],
+              })).map((topic, i) => (
+                <div
+                  key={i}
+                  onClick={() => topic.next && navigate(`/curriculum/${topic.next.journey_id}`)}
+                  title={topic.next ? `Next: ${topic.next.title} (${topic.next.curriculum})` : undefined}
+                  className="group relative py-5 border-b border-[#1b2024] flex items-center justify-between hover:bg-[#161b1f] transition-colors px-4 -mx-4 rounded-lg cursor-pointer"
+                >
                   
                   <div className="flex items-center gap-4">
                     <span className="text-[15px] font-semibold text-[#e2e8f0] group-hover:text-white transition-colors">{topic.name}</span>
@@ -462,94 +463,14 @@ function SkillGraphContent() {
         </div>
       )}
 
-      {/* Add Target Modal Overlay (Portaled to avoid CSS transform constraints) */}
-      {isAddTargetModalOpen && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-start justify-center p-4 overflow-y-auto">
-          <div className="fixed inset-0 bg-[#0a0f13]/90 backdrop-blur-md" onClick={() => setIsAddTargetModalOpen(false)}></div>
-          <motion.div 
-            className="relative my-auto"
-            initial={{ opacity: 0, scale: 0.95, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-          >
-            <GlowCard 
-              customSize={true} 
-              interactive={false}
-              glowColor="primary"
-              className="w-[90vw] max-w-[480px] shadow-[0_20px_80px_rgba(0,0,0,0.8)] !p-6 md:!p-8"
-            >
-             {/* Header */}
-             <div className="flex justify-between items-center mb-8 border-b border-[#1b2024] pb-4">
-                <h3 className="text-white font-bold text-[18px] tracking-tight flex items-center gap-2">
-                  <Target size={18} className="text-[#0ea5e9]" />
-                  Create Target Role
-                </h3>
-                <button onClick={() => setIsAddTargetModalOpen(false)} className="text-[#6b7c8a] hover:text-white transition-colors bg-[#13171a] p-1.5 rounded-md border border-[#1b2024] hover:border-[#2a3136]">
-                  <X size={16} />
-                </button>
-             </div>
-             
-             {/* Body */}
-             <div className="space-y-6">
-               <div>
-                 <label className="block text-[11px] font-bold text-[#6b7c8a] uppercase tracking-wider mb-2">Target Role Name</label>
-                 <input 
-                   type="text" 
-                   value={newTargetData.name}
-                   onChange={e => setNewTargetData({...newTargetData, name: e.target.value})}
-                   className="w-full bg-[#0f1418]/40 backdrop-blur-md border border-[#3e4850]/50 rounded-xl px-4 py-3.5 text-white text-[14px] font-semibold focus:outline-none focus:border-[#0ea5e9] focus:ring-1 focus:ring-[#0ea5e9] transition-all placeholder-[#4b5563] shadow-inner"
-                   placeholder="e.g. Senior Backend Engineer"
-                   autoFocus
-                 />
-               </div>
-               
-               <div>
-                 <label className="block text-[11px] font-bold text-[#6b7c8a] uppercase tracking-wider mb-3">Required Competencies (0-100)</label>
-                 <div className="grid gap-2.5">
-                   {Object.keys(newTargetData.scores).map(skill => (
-                     <div key={skill} className="flex items-center gap-4 bg-[#0f1418]/40 backdrop-blur-md px-4 py-3 rounded-xl border border-[#3e4850]/50 shadow-sm hover:border-[#3e4850] transition-colors">
-                       <span className="w-32 text-[13px] font-semibold text-[#e2e8f0] truncate">{skill}</span>
-                       <input 
-                         type="range" min="0" max="100" 
-                         value={newTargetData.scores[skill]}
-                         onChange={e => setNewTargetData({...newTargetData, scores: {...newTargetData.scores, [skill]: parseInt(e.target.value)}})}
-                         className="flex-1 h-1.5 bg-[#1b2024] border border-[#3e4850]/50 rounded-full appearance-none cursor-pointer accent-[#0ea5e9]"
-                       />
-                       <span className="w-10 text-right text-[14px] font-bold text-[#0ea5e9]">{newTargetData.scores[skill]}</span>
-                     </div>
-                   ))}
-                 </div>
-               </div>
-             </div>
-             
-             {/* Footer */}
-             <div className="mt-8 flex justify-end gap-3 pt-6 border-t border-[#1b2024]">
-               <button 
-                 onClick={() => setIsAddTargetModalOpen(false)} 
-                 className="px-5 py-2.5 text-[13px] font-semibold text-[#88929b] hover:text-white bg-[#13171a] hover:bg-[#161b1f] border border-[#1b2024] hover:border-[#2a3136] transition-colors rounded-lg"
-               >
-                 Cancel
-               </button>
-               <button 
-                 onClick={handleSaveTarget}
-                 disabled={!newTargetData.name.trim()}
-                 className="px-6 py-2.5 text-[13px] font-bold bg-[#0ea5e9] text-white rounded-lg hover:bg-[#0284c7] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_20px_rgba(14,165,233,0.3)] hover:shadow-[0_0_25px_rgba(14,165,233,0.5)]"
-               >
-                 Save Target
-               </button>
-             </div>
-            </GlowCard>
-          </motion.div>
-        </div>,
-        document.body
-      )}
     </div>
   );
 }
 
-export default function SkillGraph() {
+export default function Analytics() {
   return (
     <ErrorBoundary>
-      <SkillGraphContent />
+      <AnalyticsContent />
     </ErrorBoundary>
   );
 }

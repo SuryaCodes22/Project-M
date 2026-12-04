@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Search, ArrowRight, Star } from 'lucide-react';
+import { Search, ArrowRight, Star, Plus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { GlowCard } from '../ui/GlowCard';
+import SearchInput from '../ui/SearchInput';
+import Button from '../ui/Button';
 import AnimatedTextCycle from '../ui/AnimatedTextCycle';
 import api from '../../lib/axios';
 
@@ -71,25 +73,14 @@ export default function Discover() {
 
       {/* Sticky Action Bar */}
       <div className="sticky top-0 z-30 bg-[#0f1418]/80 backdrop-blur-xl py-4 mb-8 -mx-4 px-4 border-b border-[#2a3136]/50 animate-fade-up flex items-center justify-between gap-4">
-        <div className="relative w-full flex-1 min-w-[250px] max-w-md">
-          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-            <Search size={18} className="text-[#88929b]" />
-          </div>
-          <input 
-            type="text" 
-            placeholder="Search templates or skills..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-12 bg-[#1b2024]/50 border border-[#3e4850]/50 rounded-[12px] pl-11 pr-4 text-white placeholder-[#88929b] focus:border-[#0ea5e9] focus:ring-1 focus:ring-[#0ea5e9] transition-all outline-none text-[15px]"
-          />
-        </div>
-        
+        <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder="Search templates or skills..." className="flex-1 min-w-[250px] max-w-[480px]" />
+
         <button 
           onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
-          className={`h-12 px-5 flex-shrink-0 rounded-[12px] border font-medium flex items-center gap-2 transition-all ${
+          className={`h-12 px-5 flex-shrink-0 rounded-[16px] border text-[14px] font-medium flex items-center gap-2 transition-all duration-300 ${
             showFavoritesOnly 
               ? 'bg-amber-400/10 border-amber-400/30 text-amber-400' 
-              : 'bg-[#1b2024]/50 border-[#3e4850]/50 text-[#88929b] hover:text-[#dee3e9] hover:bg-[#2a3136]/50'
+              : 'bg-[#0f1418]/60 backdrop-blur-md border-[#2a3136]/80 text-[#88929b] hover:text-[#dee3e9] hover:border-[#3e4850]'
           }`}
         >
           <Star size={18} className={showFavoritesOnly ? "fill-amber-400" : ""} />
@@ -149,8 +140,18 @@ export default function Discover() {
             <div className="w-16 h-16 rounded-full bg-[#1b2024] border border-[#3e4850] flex items-center justify-center mb-4">
               <Search size={24} className="text-[#88929b]" />
             </div>
-            <h3 className="text-xl font-medium text-[#dee3e9] mb-2">No templates found</h3>
-            <p className="text-[#88929b]">Try adjusting your search terms or filters.</p>
+            {templates.length === 0 ? (
+              <>
+                <h3 className="text-xl font-medium text-[#dee3e9] mb-2">No public curricula yet</h3>
+                <p className="text-[#88929b] mb-6">Import any GitHub repository and the AI turns it into a curriculum for you.</p>
+                <Button icon={Plus} to="/projects">Import a repository</Button>
+              </>
+            ) : (
+              <>
+                <h3 className="text-xl font-medium text-[#dee3e9] mb-2">No templates found</h3>
+                <p className="text-[#88929b]">Try adjusting your search terms or filters.</p>
+              </>
+            )}
           </div>
         )}
       </div>

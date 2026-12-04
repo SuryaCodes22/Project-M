@@ -5,6 +5,8 @@ import {
   AlertCircle, ArrowLeft, ArrowRight, Check, Clock, FileSearch, GraduationCap, Loader2, Plus, RotateCcw, Sparkles, X,
 } from 'lucide-react';
 import api from '../../lib/axios';
+import Button from '../ui/Button';
+import { useAuth } from '../../context/AuthContext';
 
 const LEVELS = [
   { id: 'BEGINNER', label: 'Beginner', hint: 'New to programming. Small steps, lots of explanation.' },
@@ -31,8 +33,10 @@ function errorText(err) {
 }
 
 function BuildForm({ onStart, starting, error }) {
-  const [level, setLevel] = useState('INTERMEDIATE');
-  const [tools, setTools] = useState([]);
+  const { user } = useAuth();
+  // starts from the learner's settings (Settings > Learning)
+  const [level, setLevel] = useState(user?.preferences?.default_level || 'INTERMEDIATE');
+  const [tools, setTools] = useState(user?.preferences?.known_tools || []);
   const [toolInput, setToolInput] = useState('');
   const [goal, setGoal] = useState('');
 
@@ -110,14 +114,9 @@ function BuildForm({ onStart, starting, error }) {
         <p className="text-[13px] text-[#88929b] flex items-center gap-2">
           <Clock size={14} /> Takes about 20–60 minutes. You can leave this page.
         </p>
-        <button
-          onClick={() => onStart({ level, known_tools: tools, goal: goal.trim() })}
-          disabled={starting}
-          className="bg-white text-black font-semibold text-[14px] px-6 py-2.5 rounded hover:bg-[#e2e8f0] transition-colors flex items-center gap-2 disabled:opacity-60"
-        >
-          {starting ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+        <Button icon={Sparkles} busy={starting} onClick={() => onStart({ level, known_tools: tools, goal: goal.trim() })}>
           Build my curriculum
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -177,14 +176,9 @@ function BuildProgress({ build, onRetry, retrying }) {
       {failed && (
         <div className="border border-[#f87171]/30 bg-[#f87171]/5 rounded-md p-4 flex flex-col gap-3">
           <p className="text-[14px] text-[#fca5a5]">{build.error || 'The build stopped.'}</p>
-          <button
-            onClick={onRetry}
-            disabled={retrying}
-            className="self-start flex items-center gap-2 border border-[#2a3136] rounded-md px-4 py-2 text-[14px] text-white hover:bg-white/5 disabled:opacity-50"
-          >
-            {retrying ? <Loader2 size={15} className="animate-spin" /> : <RotateCcw size={15} />}
+          <Button variant="secondary" size="sm" icon={RotateCcw} busy={retrying} onClick={onRetry} className="self-start">
             Continue from where it stopped
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -300,24 +294,20 @@ export default function BuildCurriculum() {
                   </span>
                   <div>
                     <div className="text-[18px] font-semibold text-white">Your curriculum is ready</div>
-                    <div className="text-[14px] text-[#88929b]">{latest?.message}</div>
+                    {latest?.message && !/^your curriculum is ready/i.test(latest.message) && (
+                      <div className="text-[14px] text-[#88929b]">{latest.message}</div>
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-3">
                   {latest?.journey && (
-                    <button
-                      onClick={() => navigate(`/curriculum/${latest.journey}`)}
-                      className="bg-white text-black font-semibold text-[14px] px-6 py-2.5 rounded hover:bg-[#e2e8f0] transition-colors flex items-center gap-2"
-                    >
-                      Start learning <ArrowRight size={16} />
-                    </button>
+                    <Button iconRight={ArrowRight} onClick={() => navigate(`/curriculum/${latest.journey}`)}>
+                      Start learning
+                    </Button>
                   )}
-                  <button
-                    onClick={() => setShowForm(true)}
-                    className="border border-[#2a3136] text-[#dee3e9] text-[14px] font-medium px-5 py-2.5 rounded hover:bg-white/5 flex items-center gap-2"
-                  >
-                    <Plus size={16} /> Build another level
-                  </button>
+                  <Button variant="secondary" icon={Plus} onClick={() => setShowForm(true)}>
+                    Build another level
+                  </Button>
                 </div>
               </div>
             )}

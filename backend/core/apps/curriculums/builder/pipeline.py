@@ -20,7 +20,12 @@ from .llm import AllModelsBusy, LLMClient, LLMError
 from .notes import read_all_files
 from .planner import make_plan
 from .repo_reader import read_repo
-from .writer import wrapup_step, write_module, write_setup, write_tour
+from .config import get_settings
+from .reviewer import review_module
+from .writer import (
+    _module_code, complete_build_help, fix_urls, strip_answer_from_hints, wrapup_step, write_module, write_setup,
+    write_tour,
+)
 
 log = logging.getLogger(__name__)
 
@@ -110,7 +115,23 @@ def run_build(build_id) -> datetime | None:
                             f"Writing module {i} of {total}: {module['title']}...")
             steps, problems = write_module(snap, plan, module, notes, learner, llm, i)
             flush()
-            modules_done[str(i)] = {"steps": steps, "problems": problems}
+            fixes = 0
+            if get_settings().curriculum_review and steps:
+                build.set_stage("modules", 52 + int(43 * (i - 0.5) / total),
+                                f"Checking module {i} of {total} against the code...")
+                try:
+                    steps, fixes, review_notes = review_module(snap, module, steps, problems,
+                                                               _module_code(snap, module), llm, i)
+                except AllModelsBusy:
+                    raise  # pause the build; it resumes when the limits reset
+                except LLMError as exc:
+                    # the review is an extra check: without it the module is still good to use
+                    review_notes = [f"review skipped: {exc}"]
+                for step in steps:
+                    review_notes += fix_urls(step, snap)
+                problems = problems + review_notes
+                flush()
+            modules_done[str(i)] = {"steps": steps, "problems": problems, "review_fixes": fixes}
             build.save_state("modules", modules_done)
 
         build.set_stage("saving", 97, "Saving your curriculum...")
@@ -132,6 +153,28 @@ def run_build(build_id) -> datetime | None:
         log.exception("Curriculum build %s crashed", build_id)
         build.fail(f"Unexpected error: {type(exc).__name__}")
         return None
+
+
+def balance_quizzes(steps: list[dict], seed: str) -> None:
+    """
+    Put right answers in evenly spread positions over the whole curriculum (A, B, C, D in a
+    shuffled cycle), so position never gives the answer away. Moves the right option only.
+    """
+    import random
+    rng = random.Random(seed)
+    cycles: dict[int, list[int]] = {}
+    for step in steps:
+        for b in step.get("blocks", []):
+            if b.get("type") != "quiz" or not isinstance(b.get("options"), list) or len(b["options"]) < 2:
+                continue
+            n = len(b["options"])
+            if not cycles.get(n):
+                cycles[n] = list(range(n))
+                rng.shuffle(cycles[n])
+            want = cycles[n].pop()
+            right = b["options"].pop(b["answer"])
+            b["options"].insert(want, right)
+            b["answer"] = want
 
 
 @transaction.atomic
@@ -165,6 +208,9 @@ def assemble(build, plan: dict, setup: dict, tour: dict, modules_done: dict, llm
     def add(step: dict, module_index: int, module_title: str):
         nonlocal order
         order += 1
+        if step.get("type") == "build":  # last check, after the review may have changed the hints
+            strip_answer_from_hints(step)
+            complete_build_help(step)
         payload = {k: v for k, v in step.items() if k not in ("type", "title")}
         payload["v"] = 1
         CurriculumNode.objects.create(
@@ -173,6 +219,8 @@ def assemble(build, plan: dict, setup: dict, tour: dict, modules_done: dict, llm
             module_index=module_index, module_title=module_title[:255],
         )
 
+    balance_quizzes([setup, tour] + [s for i in range(1, len(plan["modules"]) + 1)
+                                     for s in modules_done.get(str(i), {}).get("steps", [])], str(build.id))
     add(setup, 0, "Get started")
     add(tour, 0, "Get started")
     for i, module in enumerate(plan["modules"], 1):

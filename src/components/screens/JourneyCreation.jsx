@@ -6,6 +6,7 @@ import { SlideAction } from '../ui/SlideAction';
 import { motion, AnimatePresence } from 'framer-motion';
 
 import api from '../../lib/axios';
+import { useAuth } from '../../context/AuthContext';
 
 // Templates will be fetched from API
 
@@ -41,7 +42,8 @@ export default function JourneyCreation() {
   const [isTargetFocused, setIsTargetFocused] = useState(false);
 
   // Tags State
-  const [tools, setTools] = useState(['HTML', 'CSS']);
+  const { user } = useAuth();
+  const [tools, setTools] = useState(user?.preferences?.known_tools?.length ? user.preferences.known_tools : ['HTML', 'CSS']);
   const [toolInput, setToolInput] = useState('');
   const [isTagFocused, setIsTagFocused] = useState(false);
 
@@ -150,6 +152,7 @@ export default function JourneyCreation() {
         navigate(`/curriculum/${response.data.id}`);
       } catch (err) {
         console.error("Failed to create journey:", err);
+        return false; // the slider goes back so you can try again
       }
     } else {
       // A new repo is checked and saved in My Projects first, then turned into a curriculum
@@ -158,12 +161,7 @@ export default function JourneyCreation() {
   };
 
   return (
-    <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.3 }}
-      className="flex h-screen w-full overflow-hidden bg-[#0a0f13] relative items-center justify-center"
+    <motion.div className="flex h-screen w-full overflow-hidden bg-[#0a0f13] relative items-center justify-center"
     >
       
       {/* Subtle Background Glows */}

@@ -101,6 +101,11 @@ const DotMatrix = ({
         value: shader.includes("u_reverse_active") ? 1 : 0,
         type: "uniform1i",
       },
+      // how fast the dots appear / disappear (it used to be fixed in the shader at 0.5)
+      u_speed: {
+        value: Number(shader.match(/animation_speed_factor_([\d.]+)_/)?.[1]) || 0.5,
+        type: "uniform1f",
+      },
     };
   }, [colors, opacities, totalSize, dotSize, shader]);
 
@@ -117,6 +122,7 @@ const DotMatrix = ({
         uniform float u_dot_size;
         uniform vec2 u_resolution;
         uniform int u_reverse;
+        uniform float u_speed;
 
         out vec4 fragColor;
 
@@ -155,7 +161,7 @@ const DotMatrix = ({
 
             vec3 color = u_colors[int(show_offset * 6.0)];
 
-            float animation_speed_factor = 0.5; 
+            float animation_speed_factor = u_speed;
             vec2 center_grid = u_resolution / 2.0 / u_total_size;
             float dist_from_center = distance(center_grid, st2);
 
@@ -493,7 +499,7 @@ export default function AuthScreen({ className }) {
     setReverseCanvasVisible(true);
     setTimeout(() => {
       setStep("success");
-    }, 400);
+    }, 300);
   };
 
   useEffect(() => {
@@ -568,7 +574,7 @@ export default function AuthScreen({ className }) {
       <div className="absolute inset-0 z-0">
         <div className="absolute inset-0">
           <CanvasRevealEffect
-            animationSpeed={reverseCanvasVisible ? 4 : 3}
+            animationSpeed={reverseCanvasVisible ? 1.2 : 0.9} // expand ~0.6s, close ~0.85s
             containerClassName="bg-background"
             colors={[
               [137, 206, 255],

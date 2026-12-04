@@ -78,7 +78,7 @@ export function Typewriter({
   }, [cursor])
 
   return (
-    <div className={`inline-block ${className}`}>
+    <span className={`inline-block ${className}`}>
       <span>
         {displayText}
         {cursor && hasStarted && !(hideCursorOnComplete && isComplete) && (
@@ -87,6 +87,6 @@ export function Typewriter({
           </span>
         )}
       </span>
-    </div>
+    </span>
   )
 }

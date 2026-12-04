@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -5,8 +6,11 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission, IsAuthentic
 from rest_framework.response import Response
 
 from . import workspace
+from .assistant import AssistantUnavailable
 from .models import Curriculum, CurriculumBuild, CurriculumNode, UserJourney
+from . import skills
 from .serializers import (
+    AssistantAskSerializer, AssistantMessageSerializer, FileSaveSerializer,
     CurriculumBuildSerializer, CurriculumNodeSerializer, CurriculumSerializer, NodeStateSerializer,
     UserJourneySerializer, WorkspaceActionSerializer,
 )
@@ -35,7 +39,11 @@ class CurriculumViewSet(viewsets.ModelViewSet):
     http_method_names = ['get', 'post']
 
     def get_queryset(self):
-        return Curriculum.objects.filter(_visible(self.request.user)).prefetch_related('nodes')
+        qs = Curriculum.objects.filter(_visible(self.request.user)).prefetch_related('nodes')
+        if self.action == 'list':
+            # the list is the public catalogue (Discover); your own curricula are on the dashboard
+            qs = qs.filter(is_public=True)
+        return qs
 
 class CurriculumNodeViewSet(viewsets.ModelViewSet):
     serializer_class = CurriculumNodeSerializer
@@ -82,6 +90,74 @@ class UserJourneyViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'Step not found.'}, status=status.HTTP_404_NOT_FOUND)
         saved = journey.save_node_state(str(node.id), data.validated_data['changes'])
         return Response({'node_id': str(node.id), 'state': saved})
+
+    @action(detail=True, methods=['get', 'post', 'delete'])
+    def assistant(self, request, pk=None):
+        """
+        The learning assistant for one step.
+        GET ?node_id=  -> the chat so far
+        POST {node_id, message} -> asks; returns the question and the answer
+        DELETE ?node_id= -> clears the chat
+        """
+        journey = self.get_object()
+        node_id = request.data.get('node_id') if request.method == 'POST' else request.query_params.get('node_id')
+        if request.method == 'POST':
+            data = AssistantAskSerializer(data=request.data)
+            data.is_valid(raise_exception=True)
+            node_id = data.validated_data['node_id']
+        try:
+            node = self._node(journey, node_id) if node_id else None
+        except (ValueError, DjangoValidationError):
+            node = None
+        if node is None:
+            return Response({'detail': 'Step not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if request.method == 'GET':
+            messages = journey.assistant_history(node)
+            return Response({'messages': AssistantMessageSerializer(messages, many=True).data})
+        if request.method == 'DELETE':
+            journey.assistant_messages.filter(node=node).delete()
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        try:
+            question, answer = journey.ask_assistant(node, data.validated_data['message'])
+        except AssistantUnavailable as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response({'messages': AssistantMessageSerializer([question, answer], many=True).data},
+                        status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['get', 'post'])
+    def files(self, request, pk=None):
+        """
+        The in-browser editor, for the files of one step in the learner's own copy.
+        GET ?node_id=            -> {"files": [...]} the files of this step
+        GET ?node_id=&path=      -> {"path", "content", "version"}
+        POST {node_id, path, content, version} -> saves; 409 if the file changed since `version`
+        """
+        journey = self.get_object()
+        source = request.data if request.method == 'POST' else request.query_params
+        if request.method == 'POST':
+            data = FileSaveSerializer(data=request.data)
+            data.is_valid(raise_exception=True)
+        try:
+            node = self._node(journey, source.get('node_id')) if source.get('node_id') else None
+        except (ValueError, DjangoValidationError):
+            node = None
+        if node is None:
+            return Response({'detail': 'Step not found.'}, status=status.HTTP_404_NOT_FOUND)
+        path = source.get('path')
+        try:
+            if request.method == 'GET' and not path:
+                return Response({'files': workspace.step_files(node)})
+            if request.method == 'GET':
+                return Response(workspace.read_file(journey, node, path))
+            v = data.validated_data
+            return Response(workspace.write_file(journey, node, v['path'], v['content'], v['version']))
+        except workspace.FileChanged as exc:
+            return Response({'detail': str(exc), 'code': 'changed'}, status=status.HTTP_409_CONFLICT)
+        except workspace.WorkspaceError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_409_CONFLICT)
+        except OSError as exc:
+            return Response({'detail': f"Couldn't open the file: {exc}"}, status=status.HTTP_409_CONFLICT)
 
     @action(detail=True, methods=['post'])
     def workspace(self, request, pk=None):
@@ -140,3 +216,17 @@ class CurriculumBuildViewSet(mixins.CreateModelMixin, mixins.RetrieveModelMixin,
         build.save(update_fields=['status', 'error', 'message', 'updated_at'])
         build_curriculum_task.delay(str(build.id))
         return Response(self.get_serializer(build).data)
+
+
+class SkillProfileViewSet(viewsets.ViewSet):
+    """GET /skills/profile/?year=2026 -> the learner's skills, XP, streak, activity calendar, focus."""
+    permission_classes = [IsAuthenticated]
+
+    @action(detail=False, methods=['get'])
+    def profile(self, request):
+        try:
+            year = int(request.query_params.get('year') or 0) or None
+        except ValueError:
+            year = None
+        return Response(skills.profile(request.user, year))
+

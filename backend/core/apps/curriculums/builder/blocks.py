@@ -13,6 +13,8 @@ The frontend renders exactly these types (src/components/curriculum/blocks/).
 
 from __future__ import annotations
 
+import hashlib
+import random
 import re
 from typing import Literal
 from urllib.parse import urlparse
@@ -22,6 +24,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from .repo_reader import RepoSnapshot
 
 MAX_CODE_LINES = 120
+SMALL_FUNCTION_LINES = 25  # a partial quote of a function this small shows the whole function
 
 # Official documentation sites (a link must be on one of these domains or their subdomains)
 DOC_DOMAINS = (
@@ -265,6 +268,15 @@ def _resolve_code(block: CodeBlock, snap: RepoSnapshot) -> dict | None:
         if not found:
             return None
         start, end = found
+        # A quote that cuts a small function short (or spills from one into the next) shows
+        # the whole function instead, so the note never describes lines that aren't visible.
+        # (A few lines from the middle of a function stay as they are.)
+        touched = [s for s in f.symbols if s.kind == "function" and s.start <= end and s.end >= start
+                   and not (start <= s.start and end >= s.end)                   # not already whole
+                   and (start < s.body_start or start < s.start or end > s.end)]  # cut at the signature or a boundary
+        small = [s for s in touched if s.end - s.start + 1 <= SMALL_FUNCTION_LINES]
+        if small and len(touched) == len(small):
+            start, end = min(start, *(s.start for s in small)), max(end, *(s.end for s in small))
     else:
         rng = block.lines or ([block.start, block.end] if block.start and block.end else None)
         if not (rng and len(rng) == 2 and 1 <= rng[0] <= rng[1] <= f.line_count):
@@ -311,6 +323,20 @@ def clean_blocks(raw_blocks, snap: RepoSnapshot) -> tuple[list[dict], list[str]]
             if not items:
                 continue
             data = {"type": "links", "items": items}
+        elif isinstance(block, QuizBlock):
+            # Shuffle options: models put the right answer in the same place far too often.
+            # Seeded by the question, so rebuilding the same content gives the same order.
+            order = list(range(len(block.options)))
+            random.Random(hashlib.sha256(block.question.encode()).hexdigest()).shuffle(order)
+            data = block.model_dump()
+            data["options"] = [block.options[k] for k in order]
+            data["answer"] = order.index(block.answer)
+            # A right answer much longer than every wrong one can be guessed without reading
+            lengths = [len(o) for o in block.options]
+            others = [n for k, n in enumerate(lengths) if k != block.answer]
+            if others and lengths[block.answer] > 1.4 * max(others) and lengths[block.answer] - max(others) > 15:
+                problems.append(f"block {i} (quiz): the right answer is much longer than the wrong ones; "
+                                f"make the wrong options as long and specific (question: {block.question[:60]!r})")
         elif isinstance(block, MappingBlock):
             items = []
             for item in block.items:

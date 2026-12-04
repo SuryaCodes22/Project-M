@@ -2,6 +2,8 @@ import uuid
 from django.db import models
 from apps.projects.models import UserProject, VerifiedProject
 from apps.users.models import UserProfile
+from django.db.models.signals import pre_delete
+from django.dispatch import receiver
 
 class Curriculum(models.Model):
     DIFFICULTY_CHOICES = [
@@ -103,12 +105,16 @@ class UserJourney(models.Model):
         The index is kept between 1 and (number of steps + 1).
         """
         total = self.curriculum.nodes.count()
+        before = self.current_node_index
         self.current_node_index = max(1, min(int(node_index), total + 1))
         if total and self.current_node_index > total:
             self.status = 'COMPLETED'
         elif self.status == 'COMPLETED':
             self.status = 'ACTIVE'
         self.save(update_fields=['current_node_index', 'status', 'updated_at'])
+        # the steps passed are finished: log them for the activity calendar
+        for node in self.curriculum.nodes.filter(order_index__gte=before, order_index__lt=self.current_node_index):
+            LearningActivity.record(self, node, 'STEP_DONE')
 
     def save_node_state(self, node_id: str, changes: dict) -> dict:
         """Merge `changes` into one step's saved state (checklist ticks, quiz answers, ...)."""
@@ -119,6 +125,47 @@ class UserJourney(models.Model):
         self.node_state = state
         self.save(update_fields=['node_state', 'updated_at'])
         return current
+
+    def ask_assistant(self, node, text: str):
+        """
+        The learner asks the assistant about a step. Saves the question, gets the answer from
+        the AI (with the step, the module and the learner's own code as context) and saves it.
+        Returns (question, answer); answer is None and the error is raised as AssistantUnavailable
+        when the AI can't answer right now.
+        """
+        from .assistant import reply  # the AI side lives in its own module
+        from .assistant import AssistantUnavailable
+        question = AssistantMessage.objects.create(journey=self, node=node, role='user', content=text)
+        try:
+            content, model = reply(self, node, question)
+        except AssistantUnavailable:
+            question.delete()  # nothing was answered: the learner can simply ask again
+            raise
+        answer = AssistantMessage.objects.create(journey=self, node=node, role='assistant',
+                                                 content=content, model=model)
+        return question, answer
+
+    def assistant_history(self, node, limit: int = 50):
+        recent = self.assistant_messages.filter(node=node).order_by('-created_at')[:limit]
+        return list(reversed(recent))
+
+
+class AssistantMessage(models.Model):
+    """One message of the chat between a learner and the assistant, kept per step."""
+    ROLE_CHOICES = [('user', 'User'), ('assistant', 'Assistant')]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    journey = models.ForeignKey(UserJourney, on_delete=models.CASCADE, related_name='assistant_messages')
+    node = models.ForeignKey(CurriculumNode, on_delete=models.CASCADE, related_name='assistant_messages')
+    role = models.CharField(max_length=10, choices=ROLE_CHOICES)
+    content = models.TextField()
+    model = models.CharField(max_length=200, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'assistant_messages'
+        ordering = ['created_at']
+        indexes = [models.Index(fields=['journey', 'node', 'created_at'])]
 
 
 class RepoFileNote(models.Model):
@@ -220,3 +267,44 @@ class CurriculumBuild(models.Model):
         self.journey = journey
         self.save(update_fields=['status', 'stage', 'progress', 'message', 'error',
                                  'curriculum', 'journey', 'updated_at'])
+
+
+class LearningActivity(models.Model):
+    """
+    A dated learning action, for the activity calendar and the streak. Skills and XP come from
+    the steps a learner finished (see skills.py); this log only says *when* things happened.
+    """
+    KIND_CHOICES = [
+        ('STEP_DONE', 'Finished a step'),
+        ('BUILD_STARTED', 'Started a build task'),
+        ('BUG_FIXED', 'Fixed a bug'),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(UserProfile, on_delete=models.CASCADE, related_name='activities')
+    journey = models.ForeignKey(UserJourney, on_delete=models.SET_NULL, null=True, blank=True, related_name='activities')
+    node = models.ForeignKey(CurriculumNode, on_delete=models.SET_NULL, null=True, blank=True, related_name='activities')
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'learning_activities'
+        ordering = ['-created_at']
+        constraints = [
+            # finishing the same step twice counts once
+            models.UniqueConstraint(fields=['user', 'node', 'kind'], condition=models.Q(kind='STEP_DONE'),
+                                    name='one_step_done_per_node'),
+        ]
+
+    @classmethod
+    def record(cls, journey, node, kind: str):
+        if kind == 'STEP_DONE':
+            return cls.objects.get_or_create(user=journey.user, node=node, kind=kind, defaults={'journey': journey})[0]
+        return cls.objects.create(user=journey.user, journey=journey, node=node, kind=kind)
+
+
+@receiver(pre_delete, sender=UserJourney)
+def restore_workspace_on_delete(sender, instance, **kwargs):
+    """Removing a journey puts the learner's project copy back the way it was."""
+    from . import workspace  # models -> assistant -> workspace: import here
+    workspace.restore_all(instance)

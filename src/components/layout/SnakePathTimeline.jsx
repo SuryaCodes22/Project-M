@@ -7,19 +7,21 @@ export default function SnakePathTimeline({ nodes, onNodeClick }) {
   const [dotPositions, setDotPositions] = useState([]);
   const activeNodeRef = useRef(null);
 
+  // Where each dot sits inside the container, from layout offsets. Unlike getBoundingClientRect these
+  // ignore CSS transforms, so the page's scale-in animation can't throw the path off the nodes.
   const calculatePositions = () => {
-    if (!containerRef.current) return;
-    const dots = containerRef.current.querySelectorAll('.snake-dot');
-    const containerRect = containerRef.current.getBoundingClientRect();
-    
-    const positions = Array.from(dots).map(dot => {
-      const rect = dot.getBoundingClientRect();
-      // Since SVG and dots are inside the SAME containerRef, 
-      // scrolling shifts both equally. The difference is mathematically stable.
-      return {
-        x: rect.left - containerRect.left + rect.width / 2,
-        y: rect.top - containerRect.top + rect.height / 2,
-      };
+    const box = containerRef.current;
+    if (!box) return;
+    const positions = Array.from(box.querySelectorAll('.snake-dot')).map((dot) => {
+      let x = dot.offsetWidth / 2;
+      let y = dot.offsetHeight / 2;
+      let el = dot;
+      while (el && el !== box) {
+        x += el.offsetLeft;
+        y += el.offsetTop;
+        el = el.offsetParent;
+      }
+      return { x, y };
     });
     setDotPositions(positions);
   };
@@ -38,6 +40,7 @@ export default function SnakePathTimeline({ nodes, onNodeClick }) {
     const observer = new ResizeObserver(debouncedCalculate);
     if (containerRef.current) observer.observe(containerRef.current);
     window.addEventListener('resize', debouncedCalculate);
+    document.fonts?.ready.then(debouncedCalculate); // titles reflow once the web font arrives
     
     return () => {
       cancelAnimationFrame(rafId);
@@ -121,7 +124,7 @@ export default function SnakePathTimeline({ nodes, onNodeClick }) {
       />
 
       {/* The scrolling content container */}
-      <div className="relative z-10 w-full max-w-4xl mx-auto px-6 py-24 md:py-32 flex flex-col items-center gap-10 md:gap-16" ref={containerRef}>
+      <div className="relative z-10 w-full max-w-5xl mx-auto px-6 py-24 md:py-32 flex flex-col items-center gap-10 md:gap-16" ref={containerRef}>
         
         {/* Dynamic SVG Snake Path Container */}
         <motion.svg 

@@ -32,17 +32,64 @@ def _dependency_lines(snap: RepoSnapshot) -> str:
     return "\n".join(lines[:200])
 
 
-def resolve_build_target(snap: RepoSnapshot, target: str):
-    """A build target must be a real function with at least 2 body lines, in a language we can stub."""
+# Body size (lines) of a function worth rebuilding, per learner level
+BUILD_SIZE = {"BEGINNER": (4, 25), "INTERMEDIATE": (5, 45), "ADVANCED": (6, 70)}
+
+
+def _build_options(snap: RepoSnapshot, level: str) -> str:
+    low, high = BUILD_SIZE.get(level, BUILD_SIZE["INTERMEDIATE"])
+    rows = [f"{s.file}::{s.name} ({s.body_lines})"
+            for f in snap.teachable if f.category == "source" and stub_language(f.language)
+            for s in f.symbols if s.kind == "function" and low <= s.body_lines <= high]
+    return "\n".join(rows[:150]) or "(none)"
+
+
+def _clean_title(value) -> str:
+    from .writer import clean_title  # writer imports this module
+    return clean_title(value)
+
+
+def _fallback_build(snap: RepoSnapshot, files: list[str], used: set[str], level: str | None, notes: dict) -> str | None:
+    """
+    A build target for a module whose planned one was invalid: a function in the module's own
+    files, of the right size, not used yet. Functions the AI suggested in its notes come first,
+    then the ones closest to a comfortable size.
+    """
+    low, high = BUILD_SIZE.get(level or "", BUILD_SIZE["INTERMEDIATE"])
+    ideal = (low + high) / 2
+    options = []
+    for path in files:
+        f = snap.files.get(path)
+        if f is None or f.category != "source" or not stub_language(f.language):
+            continue
+        suggested = {str(c.get("symbol", "")).split("(")[0] for c in (notes.get(path) or {}).get("build_candidates", [])
+                     if isinstance(c, dict)}
+        for s in f.symbols:
+            key = f"{s.file}::{s.name}"
+            if s.kind == "function" and low <= s.body_lines <= high and key not in used:
+                picked_by_ai = s.name in suggested or s.name.split(".")[-1] in suggested
+                options.append((not picked_by_ai, abs(s.body_lines - ideal), key))
+    return min(options)[2] if options else None
+
+
+def resolve_build_target(snap: RepoSnapshot, target: str, level: str | None = None):
+    """
+    A build target must be a real function in a language we can stub. With a level, its body
+    must also be a sensible size to rebuild (not a one-liner, not a whole file).
+    """
     sym = snap.find_symbol(target)
     if sym is None or sym.kind != "function" or sym.body_lines < 2:
         return None
     if stub_language(snap.files[sym.file].language) is None:
         return None
+    if level:
+        low, high = BUILD_SIZE.get(level, BUILD_SIZE["INTERMEDIATE"])
+        if not low <= sym.body_lines <= high:
+            return None
     return sym
 
 
-def validate_plan(data, snap: RepoSnapshot) -> tuple[dict, list[str]]:
+def validate_plan(data, snap: RepoSnapshot, level: str | None = None, notes: dict | None = None) -> tuple[dict, list[str]]:
     problems: list[str] = []
     if not isinstance(data, dict):
         return {"modules": []}, ["the answer was not a JSON object"]
@@ -51,7 +98,7 @@ def validate_plan(data, snap: RepoSnapshot) -> tuple[dict, list[str]]:
     for m_no, raw in enumerate(data.get("modules") or [], 1):
         if not isinstance(raw, dict):
             continue
-        title = str(raw.get("title") or f"Module {m_no}").strip()
+        title = _clean_title(raw.get("title")) or f"Module {m_no}"
         files = [p for p in raw.get("files") or [] if p in snap.files]
         bad_files = [p for p in raw.get("files") or [] if p not in snap.files]
         if bad_files:
@@ -62,9 +109,13 @@ def validate_plan(data, snap: RepoSnapshot) -> tuple[dict, list[str]]:
                 continue
             kind, target = st["type"], str(st.get("target") or "")
             if kind == "build":
-                sym = resolve_build_target(snap, target)
+                sym = resolve_build_target(snap, target, level)
                 if sym is None:
-                    problems.append(f"module '{title}': build target '{target}' is not an existing function with a body")
+                    found = resolve_build_target(snap, target)
+                    low, high = BUILD_SIZE.get(level or "", BUILD_SIZE["INTERMEDIATE"])
+                    why = (f"has {found.body_lines} body lines; pick one with {low}-{high}" if found
+                           else "is not an existing function with a body")
+                    problems.append(f"module '{title}': build target '{target}' {why}")
                     continue
                 key = f"{sym.file}::{sym.name}"
                 if key in used_builds:
@@ -94,7 +145,15 @@ def validate_plan(data, snap: RepoSnapshot) -> tuple[dict, list[str]]:
             problems.append(f"module '{title}': no valid steps left")
             continue
         if not any(s["type"] == "build" for s in steps):
-            problems.append(f"module '{title}': has no valid build step")
+            fallback = _fallback_build(snap, files, used_builds, level, notes or {})
+            if fallback:
+                used_builds.add(fallback)
+                at = next((k for k, s in enumerate(steps) if s["type"] in ("break", "review")), len(steps))
+                steps.insert(at, {"type": "build", "target": fallback,
+                                  "goal": f"Rebuild {fallback.split('::')[1]} from its contract"})
+                problems.append(f"module '{title}': no valid build step; picked {fallback}")
+            else:
+                problems.append(f"module '{title}': has no valid build step")
         modules.append({
             "title": title,
             "concepts": [str(c) for c in raw.get("concepts") or []][:8],
@@ -125,16 +184,18 @@ def make_plan(snap: RepoSnapshot, notes: dict, learner: dict, analysis: dict, ll
         f"README:\n<file path=\"README\">\n{snap.readme}\n</file>\n\n"
         f"Run facts: {json.dumps(snap.facts)}\n\n"
         f"Dependencies (file -> files it imports):\n{_dependency_lines(snap)}\n\n"
+        f"Functions that are a good size for a build step at this level (path::name, body lines):\n"
+        f"{_build_options(snap, learner['level'])}\n\n"
         f"Notes for every file (from a full read of the code):\n{json.dumps(condensed(notes), ensure_ascii=False)}"
     )
     data, _ = llm.ask_json("plan", PLAN_SYSTEM, user, max_tokens=16000)
-    plan, problems = validate_plan(data, snap)
+    plan, problems = validate_plan(data, snap, learner['level'], notes)
     severe = len(plan["modules"]) < MIN_MODULES or sum(
         1 for m in plan["modules"] if not any(s["type"] == "build" for s in m["steps"])
     ) > len(plan["modules"]) // 2
     if severe:
         data, _ = llm.ask_json("plan_retry", PLAN_SYSTEM, user + repair_note(problems), max_tokens=16000)
-        retry_plan, retry_problems = validate_plan(data, snap)
+        retry_plan, retry_problems = validate_plan(data, snap, learner['level'], notes)
         if len(retry_plan["modules"]) >= len(plan["modules"]):
             plan, problems = retry_plan, retry_problems
     return plan, problems

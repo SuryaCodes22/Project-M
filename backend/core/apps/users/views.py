@@ -13,6 +13,7 @@ from .models import OneTimeCode
 from .serializers import (
     CodeSerializer,
     EmailSerializer,
+    PasswordChangeSerializer,
     PasswordResetSerializer,
     SignupStartSerializer,
     SignupVerifySerializer,
@@ -66,7 +67,7 @@ class UserProfileViewSet(AuthThrottleMixin, viewsets.GenericViewSet):
 
     def get_throttles(self):
         # Only the public email check is rate limited
-        return super().get_throttles() if self.action == 'check_email' else []
+        return super().get_throttles() if self.action in ('check_email', 'change_password') else []
 
     @action(detail=False, methods=['post'], permission_classes=[AllowAny], authentication_classes=[])
     def check_email(self, request):
@@ -83,6 +84,15 @@ class UserProfileViewSet(AuthThrottleMixin, viewsets.GenericViewSet):
             serializer.save()
             return Response(serializer.data)
         return Response(self.get_serializer(request.user).data)
+
+    @action(detail=False, methods=['post'], permission_classes=[IsAuthenticated])
+    def change_password(self, request):
+        """POST {current_password, new_password}: checks the current one, then saves the new one."""
+        data = PasswordChangeSerializer(data=request.data, context={'request': request})
+        data.is_valid(raise_exception=True)
+        request.user.set_password(data.validated_data['new_password'])
+        request.user.save(update_fields=['password'])
+        return Response({'detail': 'Your password was changed.'})
 
 
 class SignupStartView(PublicAuthView):

@@ -1,8 +1,30 @@
-import { ArrowLeft, Share2, Settings } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Share2, Settings, Link2, ExternalLink, RotateCcw, Trash2, FolderGit2, Check } from 'lucide-react';
+import { SmartMenu } from '../ui/SmartMenu';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 
-export default function MacroTimeline({ title = 'Curriculum', completed = 0, total = 0 }) {
+const ITEM = 'w-full text-left px-4 py-2.5 text-[13px] font-medium text-[#c4ccd4] hover:bg-white/5 hover:text-white transition-colors flex items-center gap-2.5';
+
+// "owner/name" or "owner/name:sub/folder" -> the GitHub page
+function repoUrl(repo) {
+  if (!repo) return null;
+  const [name, folder] = repo.split(':');
+  return `https://github.com/${name}${folder ? `/tree/HEAD/${folder}` : ''}`;
+}
+
+export default function MacroTimeline({ title = 'Curriculum', completed = 0, total = 0, repo, projectId, onReset, onRemove }) {
+  const [copied, setCopied] = useState(false);
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      window.prompt('Copy this link:', window.location.href);
+    }
+  };
+  const github = repoUrl(repo);
   const percent = total ? Math.round((Math.min(completed, total) / total) * 100) : 0;
   return (
     <motion.header 
@@ -54,22 +76,50 @@ export default function MacroTimeline({ title = 'Curriculum', completed = 0, tot
         <div className="w-px h-6 bg-gradient-to-b from-transparent via-[#2a3136] to-transparent hidden md:block"></div>
 
         <div className="flex items-center gap-2">
-          <motion.button 
-            whileHover={{ scale: 1.05, y: -1 }}
-            whileTap={{ scale: 0.95 }}
-            className="w-9 h-9 rounded-full flex items-center justify-center text-[#88929b] hover:text-white hover:bg-white/10 transition-colors border border-transparent hover:border-white/5" 
-            aria-label="Share Curriculum"
+          <SmartMenu
+            menuWidth={230}
+            trigger={
+              <motion.button
+                whileHover={{ scale: 1.05, y: -1 }}
+                whileTap={{ scale: 0.95 }}
+                className="relative w-9 h-9 rounded-full flex items-center justify-center text-[#88929b] hover:text-white hover:bg-white/10 transition-colors border border-transparent hover:border-white/5"
+                aria-label="Share"
+                title="Share"
+              >
+                {copied ? <Check size={16} strokeWidth={2.5} className="text-[#22c55e]" /> : <Share2 size={16} strokeWidth={2.5} />}
+              </motion.button>
+            }
           >
-            <Share2 size={16} strokeWidth={2.5} />
-          </motion.button>
-          <motion.button 
-            whileHover={{ scale: 1.05, y: -1 }}
-            whileTap={{ scale: 0.95 }}
-            className="w-9 h-9 rounded-full flex items-center justify-center text-[#88929b] hover:text-white hover:bg-white/10 transition-colors border border-transparent hover:border-white/5" 
-            aria-label="Settings"
+            <div className="py-1.5">
+              <button className={ITEM} onClick={copyLink}><Link2 size={15} /> Copy link to this curriculum</button>
+              {github && (
+                <a className={ITEM} href={github} target="_blank" rel="noreferrer"><ExternalLink size={15} /> Open the repository on GitHub</a>
+              )}
+            </div>
+          </SmartMenu>
+          <SmartMenu
+            menuWidth={230}
+            trigger={
+              <motion.button
+                whileHover={{ scale: 1.05, y: -1 }}
+                whileTap={{ scale: 0.95 }}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-[#88929b] hover:text-white hover:bg-white/10 transition-colors border border-transparent hover:border-white/5"
+                aria-label="Curriculum settings"
+                title="Curriculum settings"
+              >
+                <Settings size={16} strokeWidth={2.5} />
+              </motion.button>
+            }
           >
-            <Settings size={16} strokeWidth={2.5} />
-          </motion.button>
+            <div className="py-1.5">
+              {projectId && (
+                <Link className={ITEM} to={`/projects/${projectId}/learn`}><FolderGit2 size={15} /> Project and other levels</Link>
+              )}
+              <button className={ITEM} onClick={onReset}><RotateCcw size={15} /> Start again from step 1</button>
+              <div className="my-1.5 border-t border-[#2a3136]" />
+              <button className={`${ITEM} !text-[#f87171] hover:!bg-[#f87171]/10`} onClick={onRemove}><Trash2 size={15} /> Remove from my dashboard</button>
+            </div>
+          </SmartMenu>
         </div>
 
       </div>

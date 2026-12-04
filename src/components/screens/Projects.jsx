@@ -1,8 +1,10 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Search, Plus, Trash2, CheckCircle2, Archive, FolderGit2, X, Loader2, AlertCircle, GraduationCap } from 'lucide-react';
+import { Plus, Trash2, CheckCircle2, Archive, FolderGit2, X, Loader2, AlertCircle, GraduationCap } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GlowCard } from '../ui/GlowCard';
+import SearchInput from '../ui/SearchInput';
+import Button from '../ui/Button';
 import api from '../../lib/axios';
 
 const GithubIcon = ({ size = 24, className = "" }) => (
@@ -180,7 +182,7 @@ export default function Projects() {
       {/* Header Section */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10 animate-fade-up">
         <div>
-          <h1 className="text-[28px] md:text-[34px] font-semibold text-white tracking-tight mb-2">
+          <h1 className="text-[32px] md:text-[42px] font-bold text-white tracking-tight leading-tight mb-3">
             My Projects
           </h1>
           <p className="text-[#88929b] text-[14px] md:text-[15px] font-medium leading-relaxed max-w-2xl">
@@ -188,32 +190,14 @@ export default function Projects() {
           </p>
         </div>
         
-        <button 
-          onClick={() => setIsImportModalOpen(true)}
-          className="group relative inline-flex h-11 items-center justify-center overflow-hidden rounded-full bg-[#0f1418] px-8 font-medium text-white border border-[#2a3136] hover:border-[#0ea5e9] transition-all duration-300 hover:shadow-[0_0_20px_rgba(14,165,233,0.3)] hover:scale-105"
-        >
-          <div className="absolute inset-0 flex h-full w-full justify-center [transform:skew(-12deg)_translateX(-100%)] group-hover:duration-700 group-hover:[transform:skew(-12deg)_translateX(100%)]">
-            <div className="relative h-full w-12 bg-white/10" />
-          </div>
-          <Plus size={18} className="mr-2 text-[#0ea5e9] group-hover:text-[#38bdf8] transition-colors relative z-10" />
-          <span className="text-[14px] md:text-[15px] font-bold tracking-wide relative z-10">Import Repository</span>
-        </button>
+        <Button icon={Plus} onClick={() => setIsImportModalOpen(true)}>
+          Import Repository
+        </Button>
       </div>
 
       {/* Ultra-Sleek Search Bar */}
       <div className="mb-10 animate-fade-up" style={{ animationDelay: '100ms' }}>
-        <div className="relative w-full max-w-[480px] group flex items-center">
-          <div className="absolute left-5 z-10 flex items-center justify-center pointer-events-none">
-            <Search size={18} className="text-[#6b7c8a] group-focus-within:text-[#0ea5e9] transition-colors duration-300" />
-          </div>
-          <input 
-            type="text" 
-            placeholder="Search repositories..." 
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-[#0f1418]/60 backdrop-blur-md border border-[#2a3136]/80 focus:border-[#0ea5e9]/50 focus:bg-[#13171a] rounded-[16px] pl-12 pr-6 py-3.5 text-[14px] font-medium text-white placeholder:text-[#6b7c8a] outline-none transition-all duration-300 shadow-sm focus:shadow-[0_0_15px_rgba(14,165,233,0.1)] hover:border-[#3e4850]"
-          />
-        </div>
+        <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder="Search repositories..." className="max-w-[480px]" />
       </div>
 
       {/* Table-Style List View */}
@@ -456,20 +440,18 @@ export default function Projects() {
                       )}
 
                       <div className="pt-4 flex gap-3">
-                        <button 
-                          onClick={handleCloseModal}
-                          className="flex-1 h-[48px] bg-white/5 hover:bg-white/10 text-white rounded-[14px] font-medium transition-colors"
-                        >
+                        <Button variant="secondary" onClick={handleCloseModal} className="flex-1">
                           Close
-                        </button>
-                        <button
+                        </Button>
+                        <Button
+                          icon={CheckCircle2}
+                          busy={isSaving}
                           onClick={handleSaveProject}
-                          disabled={analysisResult.verdict === 'REJECTED' || isSaving || isAlreadySaved}
-                          className="flex-1 h-[48px] bg-[#0ea5e9] hover:bg-[#0284c7] disabled:bg-[#3e4850] disabled:text-[#88929b] disabled:cursor-not-allowed text-white rounded-[14px] font-medium transition-colors flex items-center justify-center gap-2"
+                          disabled={analysisResult.verdict === 'REJECTED' || isAlreadySaved}
+                          className="flex-1"
                         >
-                          <CheckCircle2 size={18} />
                           {isAlreadySaved ? 'Already saved' : isSaving ? 'Saving...' : 'Save Project'}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   )}
@@ -489,19 +471,14 @@ export default function Projects() {
                             value={repoUrl}
                             onChange={(e) => setRepoUrl(e.target.value)}
                             placeholder="https://github.com/username/repo" 
-                            className="w-full h-12 bg-[#0f1418]/40 backdrop-blur-md border border-[#3e4850]/50 focus:border-[#0ea5e9] focus:ring-1 focus:ring-[#0ea5e9] rounded-[16px] px-4 text-white placeholder:text-[#3e4850] outline-none transition-all shadow-inner"
+                            className="w-full h-12 bg-[#0f1418]/60 backdrop-blur-md border border-[#2a3136]/80 hover:border-[#3e4850] focus:border-[#0ea5e9]/50 focus:bg-[#13171a] focus:shadow-[0_0_15px_rgba(14,165,233,0.1)] rounded-[16px] px-4 text-[14px] text-white placeholder:text-[#6b7c8a] outline-none transition-all duration-300"
                           />
                         </div>
                         
                         <div className="mt-8">
-                          <button 
-                            onClick={startAnalysis}
-                            disabled={!repoUrl}
-                            className="w-full h-[52px] bg-[#0ea5e9] hover:bg-[#0284c7] disabled:bg-[#3e4850] disabled:text-[#88929b] text-white rounded-[16px] font-bold text-[15px] transition-colors shadow-[0_4px_20px_rgba(14,165,233,0.3)] flex items-center justify-center gap-2"
-                          >
-                            <FolderGit2 size={18} />
+                          <Button icon={FolderGit2} onClick={startAnalysis} disabled={!repoUrl} className="w-full">
                             Analyze & Import
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     </>

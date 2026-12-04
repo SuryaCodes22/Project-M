@@ -16,6 +16,8 @@ class UserProfile(AbstractUser):
     username = models.CharField(max_length=100, unique=True)  # internal handle, made from the email
     display_name = models.CharField(max_length=100, blank=True)  # the name shown in the app
     bio = models.TextField(blank=True)
+    # settings page choices (see PREFERENCE_DEFAULTS in serializers): editor, default level, known tools
+    preferences = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     USERNAME_FIELD = 'email'

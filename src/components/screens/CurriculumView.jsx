@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import MacroTimeline from '../layout/MacroTimeline';
 import SnakePathTimeline from '../layout/SnakePathTimeline';
 import StepScreen from '../curriculum/StepScreen';
-import AIAssistant from './AIAssistant';
+import AIAssistant from '../curriculum/AIAssistant';
 import api from '../../lib/axios';
+import { depthVariants } from '../../lib/motion';
+import ConfirmDialog from '../ui/ConfirmDialog';
 
 function withStatus(nodes, currentIdx) {
   return nodes.map((n, idx) => ({
@@ -23,6 +25,9 @@ export default function CurriculumView() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [activeScreen, setActiveScreen] = useState(null);
+  const navigate = useNavigate();
+  const [confirm, setConfirm] = useState(null); // 'reset' | 'remove'
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   useEffect(() => {
     const fetchJourney = async () => {
@@ -54,6 +59,7 @@ export default function CurriculumView() {
   }, [id]);
 
   const timelineNodes = withStatus(nodes, currentIdx);
+  const depthDir = activeScreen ? 1 : -1; // 1: going into a step, -1: back to the map
 
   const handleNodeClick = (node) => {
     setActiveScreen(node);
@@ -84,6 +90,27 @@ export default function CurriculumView() {
       setActiveScreen(null);
     } catch (err) {
       console.error("Failed to update journey progress:", err);
+    }
+  };
+
+
+  // Header menu actions
+  const runConfirmed = async () => {
+    setConfirmBusy(true);
+    try {
+      if (confirm === 'reset') {
+        await api.patch(`/journeys/${id}/`, { current_node_index: 1 });
+        setCurrentIdx(1);
+        setConfirm(null);
+      } else {
+        await api.delete(`/journeys/${id}/`);
+        navigate('/dashboard');
+      }
+    } catch (err) {
+      console.error('Curriculum action failed:', err);
+      setConfirm(null);
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
@@ -131,35 +158,54 @@ export default function CurriculumView() {
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-      className="flex flex-col h-screen overflow-hidden bg-[#0a0f13] w-full"
+    <motion.div className="flex flex-col h-screen overflow-hidden bg-[#0a0f13] w-full"
     >
       {!activeScreen && (
         <MacroTimeline
           title={journey?.curriculum?.title || journey?.title}
           completed={Math.max(0, currentIdx - 1)}
           total={nodes.length}
+          repo={journey?.curriculum?.meta?.repo}
+          projectId={journey?.curriculum?.user_project}
+          onReset={() => setConfirm('reset')}
+          onRemove={() => setConfirm('remove')}
         />
       )}
 
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={activeScreen ? activeScreen.id : 'timeline'}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
-          transition={{ duration: 0.3 }}
-          className="flex-1 w-full relative flex flex-col min-h-0"
-        >
-          {renderScreen()}
-        </motion.div>
-      </AnimatePresence>
+      <div className="flex-1 flex min-h-0">
+        {/* The guide docks on the left and pushes the page aside */}
+        <AIAssistant journeyId={id} node={activeScreen || nodes[Math.min(currentIdx, nodes.length) - 1]} />
 
-      <AIAssistant />
+        <div className="flex-1 min-w-0 relative flex flex-col overflow-hidden">
+          {/* Map <-> step: into a step and back out (shared axis Z) */}
+          <AnimatePresence mode="wait" initial={false} custom={depthDir}>
+            <motion.div
+              key={activeScreen ? activeScreen.id : 'timeline'}
+              custom={depthDir}
+              variants={depthVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="flex-1 w-full relative flex flex-col min-h-0"
+              style={{ transformOrigin: '50% 30%' }}
+            >
+              {renderScreen()}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </div>
+      <ConfirmDialog
+        open={confirm !== null}
+        busy={confirmBusy}
+        title={confirm === 'remove' ? 'Remove this curriculum from your dashboard?' : 'Start again from step 1?'}
+        message={confirm === 'remove'
+          ? 'Your progress and chat with the guide for this curriculum are deleted, and any changes its steps made to your copy of the project are undone. The project itself stays, so you can build a new curriculum from it any time.'
+          : 'Your progress goes back to the first step. Quiz answers and changes in your copy of the project are kept.'}
+        confirmText={confirm === 'remove' ? 'Remove' : 'Start again'}
+        danger={confirm === 'remove'}
+        onConfirm={runConfirmed}
+        onCancel={() => setConfirm(null)}
+      />
     </motion.div>
   );
 }

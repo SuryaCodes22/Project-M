@@ -30,7 +30,7 @@ from apps.projects.analyzer.core.exceptions import (
 
 log = structlog.get_logger()
 
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+MAX_TOKENS_CAP = 16000  # the most one analyzer answer may use, retries included
 
 
 def extract_json(text: str) -> dict | None:
@@ -85,30 +85,46 @@ async def request_json(
 
     Raises an LLMError subclass on any failure (caller decides how to fall back).
     """
-    if not settings.openrouter_api_key:
-        raise LLMAuthError("OPENROUTER_API_KEY is not set.")
+    # Same model naming as the curriculum builder: "nim:<id>" runs on NVIDIA NIM (free),
+    # anything else on OpenRouter.
+    from apps.curriculums.builder.config import get_settings as builder_settings
 
-    model = settings.llm_model
+    provider = builder_settings().provider_for(settings.llm_model)
+    if not provider.api_key:
+        raise LLMAuthError(f"{provider.key_name} is not set.")
+    on_openrouter = provider.name == "OpenRouter"
+
+    model = provider.model
     client = AsyncOpenAI(
-        api_key=settings.openrouter_api_key,
-        base_url=OPENROUTER_BASE_URL,
+        api_key=provider.api_key,
+        base_url=provider.base_url,
         default_headers={"X-Title": "Project-M Repo Analyzer"},
         timeout=settings.llm_timeout_seconds,
         max_retries=1,
     )
+    # A cut-off answer ("length") is retried with twice the budget: thinking models can spend
+    # most of it reasoning before they write the JSON.
+    budget = max_tokens
     try:
-        response = await client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=temperature,
-            max_tokens=max_tokens,
-            response_format={"type": "json_object"},
-            # Reasoning models (e.g. gpt-oss) otherwise spend most tokens "thinking".
-            extra_body={"reasoning": {"effort": "low"}},
-        )
+        while True:
+            response = await client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperature=temperature,
+                max_tokens=budget,
+                # OpenRouter-only options: JSON mode, and low reasoning effort so "thinking" models
+                # don't spend the whole budget before answering. NIM answers are parsed from text.
+                **({"response_format": {"type": "json_object"}, "extra_body": {"reasoning": {"effort": "low"}}}
+                   if on_openrouter else {}),
+            )
+            cut_off = bool(response.choices) and response.choices[0].finish_reason == "length"
+            if not cut_off or budget >= MAX_TOKENS_CAP:
+                break
+            budget = min(budget * 2, MAX_TOKENS_CAP)
+            log.info("llm_retry_longer", model=model, max_tokens=budget)
     except APIStatusError as exc:
         raise _map_status_error(exc, model) from exc
     except APITimeoutError as exc:

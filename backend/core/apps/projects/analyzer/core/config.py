@@ -24,9 +24,9 @@ class Settings(BaseSettings):
     # GitHub: optional. Without a token GitHub allows only 60 requests/hour.
     github_pat: str = Field("", description="GitHub Personal Access Token")
 
-    # LLM (OpenRouter, OpenAI-compatible API)
+    # LLM. "nim:<model>" runs on NVIDIA NIM (free, NVIDIA_API_KEY); other names on OpenRouter.
     openrouter_api_key: str = Field("", description="OpenRouter API key")
-    llm_model: str = Field("openai/gpt-oss-120b")
+    llm_model: str = Field("nim:nvidia/nemotron-3.5-lightning-30b-a3b")
     llm_timeout_seconds: float = Field(90.0)
 
     # Rules file (limits, lookup lists). Relative paths are resolved from the analyzer folder.

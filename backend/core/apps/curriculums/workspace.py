@@ -16,6 +16,7 @@ Line endings (CRLF/LF) are preserved.
 from __future__ import annotations
 
 import ast
+import hashlib
 import shutil
 from pathlib import Path
 
@@ -109,6 +110,7 @@ def start_build(journey, node) -> dict:
 
     _backup(journey, node, root, target["file"])
     _write(path, new_text, crlf)
+    _log(journey, node, "BUILD_STARTED")
     return _state(journey, node, status="started", file=target["file"])
 
 
@@ -162,15 +164,27 @@ def check_fix(journey, node) -> dict:
     if payload["broken"] in text and payload["original"] not in text:
         return {"fixed": False, "message": "The bug is still there. Use the hints to track it down."}
     if payload["original"] in text:
-        _state(journey, node, status="fixed")
+        _mark_fixed(journey, node)
         return {"fixed": True, "message": "Fixed! The code is working again."}
     if payload["file"].endswith(".py"):
         try:
             ast.parse(text)
         except SyntaxError:
             return {"fixed": False, "message": "The file has a syntax error now. Check your change."}
-    _state(journey, node, status="fixed")
+    _mark_fixed(journey, node)
     return {"fixed": True, "message": "Fixed, in your own way. Compare with the original to see the difference."}
+
+
+def _mark_fixed(journey, node) -> None:
+    before = (journey.node_state or {}).get(str(node.id), {}).get("workspace", {}).get("status")
+    _state(journey, node, status="fixed")
+    if before != "fixed":  # pressing "check" again doesn't count twice
+        _log(journey, node, "BUG_FIXED")
+
+
+def _log(journey, node, kind: str) -> None:
+    from .models import LearningActivity  # models -> assistant -> workspace: import here
+    LearningActivity.record(journey, node, kind)
 
 
 # ── Restore ───────────────────────────────────────────────────────────────────
@@ -190,7 +204,102 @@ def restore(journey, node) -> dict:
     return _state(journey, node, status="original")
 
 
+
+def restore_all(journey) -> int:
+    """
+    Put back every file the journey's Build and Break steps changed, then drop its backups.
+    Used when a journey is removed, so no injected bug or half-written build is left behind.
+    Returns how many files were restored.
+    """
+    backups = BACKUP_ROOT / str(journey.id)
+    if not backups.is_dir():
+        return 0
+    restored = 0
+    project = journey.user_project
+    root = Path(project.local_path).resolve() if project and project.local_path else None
+    if root and root.is_dir():
+        for node_dir in backups.iterdir():
+            for saved in node_dir.rglob("*"):
+                if saved.is_file():
+                    dest = (root / saved.relative_to(node_dir)).resolve()
+                    if dest.is_relative_to(root):
+                        shutil.copy2(saved, dest)
+                        restored += 1
+    shutil.rmtree(backups, ignore_errors=True)
+    return restored
+
 ACTIONS = {
     "BUILD": {"start": start_build, "compare": compare, "restore": restore},
     "BREAK": {"inject": inject_break, "check": check_fix, "restore": restore},
 }
+
+
+# ── The in-browser editor ─────────────────────────────────────────────────────
+
+MAX_EDIT_BYTES = 1_000_000
+
+
+def step_files(node) -> list[str]:
+    p = node.content_payload or {}
+    files = []
+    if p.get("target"):
+        files.append(p["target"].get("file"))
+    if p.get("file"):
+        files.append(p["file"])
+    for b in p.get("blocks", []):
+        if b.get("type") in ("code", "diff") and b.get("file"):
+            files.append(b["file"])
+        if b.get("type") == "mapping":
+            for item in b.get("items", []):
+                files.extend(item.get("files", []))
+    seen, out = set(), []
+    for f in files:
+        if f and f not in seen:
+            seen.add(f)
+            out.append(f)
+    return out
+
+
+def _version(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _editable(node, rel: str) -> str:
+    """Only the step's own files can be opened or saved from the editor."""
+    if rel not in step_files(node):
+        raise WorkspaceError("This file isn't part of this step.")
+    return rel
+
+
+def read_file(journey, node, rel: str) -> dict:
+    root = _root(journey)
+    path = _safe_path(root, _editable(node, rel))
+    if path.stat().st_size > MAX_EDIT_BYTES:
+        raise WorkspaceError("This file is too big to edit in the browser. Open it in your own editor.")
+    try:
+        text, _ = _read(path)
+    except UnicodeDecodeError:
+        raise WorkspaceError("This file isn't text, so it can't be edited here.") from None
+    return {"path": rel, "content": text, "version": _version(text)}
+
+
+def write_file(journey, node, rel: str, content: str, base_version: str) -> dict:
+    """
+    Save the editor's text. `base_version` is the version the editor started from: if the file
+    changed since (edited in another editor, or a Build/Break button changed it), nothing is
+    written and the learner is asked to reload.
+    """
+    root = _root(journey)
+    path = _safe_path(root, _editable(node, rel))
+    if len(content.encode("utf-8")) > MAX_EDIT_BYTES:
+        raise WorkspaceError("This file is too big to save from the browser.")
+    current, crlf = _read(path)
+    if base_version != _version(current):
+        raise FileChanged("This file changed outside the editor. Reload it to get the latest version.")
+    text = content.replace("\r\n", "\n")
+    _write(path, text, crlf)
+    return {"path": rel, "version": _version(text)}
+
+
+class FileChanged(WorkspaceError):
+    """The file on disk is not the one the editor loaded."""

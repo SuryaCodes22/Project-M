@@ -195,3 +195,36 @@ class LoginAndPrivacyTest(AuthTestCase):
             for _ in range(25)
         ]
         self.assertIn(429, statuses)
+
+
+class SettingsTest(AuthTestCase):
+    def setUp(self):
+        super().setUp()
+        self.user = User.objects.create_user(username="sam", email="sam@example.com", password=STRONG)
+        self.api.force_authenticate(self.user)
+
+    def test_preferences_have_defaults_and_merge(self):
+        prefs = self.api.get("/api/v1/users/me/").data["preferences"]
+        self.assertEqual(prefs["default_level"], "INTERMEDIATE")
+        self.assertEqual(prefs["editor_font_size"], 14)
+        r = self.api.patch("/api/v1/users/me/", {"preferences": {"editor_font_size": 16}}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        r = self.api.patch("/api/v1/users/me/", {"preferences": {"known_tools": [" Git ", "Git", "SQL"]}}, format="json")
+        self.assertEqual(r.data["preferences"]["editor_font_size"], 16)  # kept from before
+        self.assertEqual(r.data["preferences"]["known_tools"], ["Git", "SQL"])
+
+    def test_bad_preferences_are_refused(self):
+        for bad in ({"theme": "light"}, {"editor_font_size": 99}, {"default_level": "EXPERT"},
+                    {"editor_word_wrap": "yes"}, {"known_tools": "Git"}):
+            self.assertEqual(self.api.patch("/api/v1/users/me/", {"preferences": bad}, format="json").status_code, 400, bad)
+
+    def test_change_password(self):
+        url = "/api/v1/users/change_password/"
+        r = self.api.post(url, {"current_password": "wrong", "new_password": "Calm-River-77"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("current_password", r.data)
+        self.assertEqual(self.api.post(url, {"current_password": STRONG, "new_password": "123"}, format="json").status_code, 400)
+        r = self.api.post(url, {"current_password": STRONG, "new_password": "Calm-River-77"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("Calm-River-77"))

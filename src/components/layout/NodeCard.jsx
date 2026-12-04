@@ -18,7 +18,7 @@ export default function NodeCard({ node, index, onClick }) {
         className="relative w-full max-w-[420px] flex justify-center items-center py-6 md:py-8"
       >
         {/* The target dot for the SVG to track */}
-        <div className="snake-dot absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 opacity-0 pointer-events-none" />
+        <div className="snake-dot absolute top-1/2 left-1/2 -mt-2 -ml-2 w-4 h-4 opacity-0 pointer-events-none" />
         
         {/* Active Node Breathing Aura */}
         <motion.div 
@@ -61,12 +61,13 @@ export default function NodeCard({ node, index, onClick }) {
             </div>
           )}
           
-          <div className="relative flex items-center justify-center gap-2 text-white bg-gradient-to-r from-[#0ea5e9] to-[#0284c7] border border-[#38bdf8]/50 w-full py-3 rounded-[12px] font-bold text-[14px] transition-all hover:shadow-[0_0_25px_rgba(14,165,233,0.5)] group-hover:scale-[1.02] overflow-hidden">
-            <div className="absolute inset-0 bg-white/20 opacity-0 group-hover:opacity-100 transition-opacity" />
-            <span className="relative z-10 flex items-center gap-2 drop-shadow-md">
-              Enter Workspace
-              <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
+          {/* The app's primary button look; the whole card is the click target */}
+          <div className="relative w-full h-11 flex items-center justify-center gap-2 overflow-hidden rounded-full bg-[#0f1418] border border-[#2a3136] text-white text-[14px] font-bold tracking-wide transition-all duration-300 group-hover:border-[#0ea5e9] group-hover:shadow-[0_0_20px_rgba(14,165,233,0.3)]">
+            <span className="absolute inset-0 flex justify-center [transform:skew(-12deg)_translateX(-100%)] group-hover:duration-700 group-hover:[transform:skew(-12deg)_translateX(100%)] pointer-events-none" aria-hidden="true">
+              <span className="relative h-full w-12 bg-white/10" />
             </span>
+            <span className="relative z-10">Enter Workspace</span>
+            <ArrowRight size={16} className="relative z-10 text-[#0ea5e9] group-hover:text-[#38bdf8] group-hover:translate-x-1 transition-all" />
           </div>
         </GlowCard>
       </motion.div>
@@ -79,10 +80,10 @@ export default function NodeCard({ node, index, onClick }) {
   const dotColor = isCompleted ? "bg-[#0a0f13]/80 backdrop-blur-md border-2 border-[#0ea5e9] text-[#0ea5e9] shadow-[0_0_25px_rgba(14,165,233,0.3),inset_0_0_20px_rgba(14,165,233,0.2)]" : "bg-[#0f1418] text-[#3e4850] border-[2px] border-[#2a3136]";
 
   return (
-    <div className={`relative flex flex-col justify-center items-center group w-[100px] md:w-[140px] py-4 md:py-8 ${isLeft ? 'mr-[140px] md:mr-[280px]' : 'ml-[140px] md:ml-[280px]'}`}>
+    <div title={title} className={`relative flex flex-col justify-center items-center group w-[100px] md:w-[140px] py-4 md:py-8 ${isLeft ? 'mr-[140px] md:mr-[280px]' : 'ml-[140px] md:ml-[280px]'}`}>
       
       {/* Invisible anchor for SVG calculation */}
-      <div className="snake-dot absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 opacity-0 pointer-events-none" />
+      <div className="snake-dot absolute top-1/2 left-1/2 -mt-2 -ml-2 w-4 h-4 opacity-0 pointer-events-none" />
       
       {/* The visible checkpoint circle */}
       <motion.div 
@@ -96,10 +97,10 @@ export default function NodeCard({ node, index, onClick }) {
       </motion.div>
 
       {/* Floating Title Tag */}
-      <div className={`absolute top-1/2 -translate-y-1/2 whitespace-nowrap transition-all duration-500 pointer-events-none ${
-        isLeft ? 'right-[115%] text-right pr-4 group-hover:-translate-x-2' : 'left-[115%] text-left pl-4 group-hover:translate-x-2'
+      <div className={`absolute top-1/2 -translate-y-1/2 w-[150px] md:w-[250px] transition-all duration-500 pointer-events-none ${
+        isLeft ? 'right-full mr-3 md:mr-5 text-right group-hover:-translate-x-2' : 'left-full ml-3 md:ml-5 text-left group-hover:translate-x-2'
       }`}>
-        <h3 className={`text-[16px] md:text-[20px] font-bold tracking-tight ${
+        <h3 className={`text-[15px] md:text-[18px] leading-snug font-bold tracking-tight line-clamp-3 break-words ${
           isCompleted ? 'text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.2)] group-hover:drop-shadow-[0_0_15px_rgba(255,255,255,0.4)] transition-all' : 'text-outline/70'
         }`}>
           {title}

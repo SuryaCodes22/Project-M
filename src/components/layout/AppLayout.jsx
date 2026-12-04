@@ -1,13 +1,14 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { LayoutDashboard, Settings, Compass, Activity, FolderGit2, Mail, Calendar, X, Check, Edit3, Target, Code2, Trophy, Upload, User, LogOut } from 'lucide-react';
-import { useLocation, useNavigate, Link, Outlet } from 'react-router-dom';
+import { useLocation, useNavigate, Link, useOutlet } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import clsx from 'clsx';
 import { GlowCard } from '../ui/GlowCard';
 import { ImageCropperModal } from '../ui/ImageCropperModal';
 import { InfiniteCarousel } from '../ui/InfiniteCarousel';
 import { useAuth } from '../../context/AuthContext';
+import { pageVariants, useRouteTransitionContext } from '../../lib/motion';
 
 // Reusable Tooltip Wrapper Component
 const DockItem = ({ icon: Icon, label, to, href, isActive, isBrand, onClick }) => {
@@ -72,6 +73,9 @@ const DockItem = ({ icon: Icon, label, to, href, isActive, isBrand, onClick }) =
 export default function AppLayout() {
   const { user, logout, updateProfile } = useAuth();
   const location = useLocation();
+  const pageTransition = useRouteTransitionContext();
+  const mainRef = useRef(null);
+  const outlet = useOutlet(); // kept by the leaving page so it doesn't show the next one's content
   const navigate = useNavigate();
 
   // Profile details editing (name + bio), saved when "Done Editing" is clicked
@@ -178,7 +182,7 @@ export default function AppLayout() {
   const navItems = [
     { name: "Dashboard", icon: LayoutDashboard, path: "/dashboard" },
     { name: "Discover", icon: Compass, path: "/discover" },
-    { name: "Skill Graph", icon: Activity, path: "/skills" },
+    { name: "Analytics", icon: Activity, path: "/analytics" },
   ];
 
   return (
@@ -188,7 +192,7 @@ export default function AppLayout() {
         
         {/* Brand Anchor */}
         <div className="mb-6 w-full flex justify-center">
-          <DockItem isBrand={true} label="Project-M Home" to="/" />
+          <DockItem isBrand={true} label="Home" to="/dashboard" />
         </div>
 
         {/* Main Navigation Links */}
@@ -580,10 +584,26 @@ export default function AppLayout() {
       </aside>
 
       {/* Main Content Area (Instant Rendering) */}
-      <main className="flex-1 flex flex-col h-screen overflow-y-auto relative bg-[#0f1418]">
-        <div key={location.pathname} className="flex-1 flex flex-col min-h-full">
-          <Outlet />
-        </div>
+      <main ref={mainRef} className="flex-1 flex flex-col h-screen overflow-y-auto relative bg-[#0f1418]">
+        <AnimatePresence
+          mode="wait"
+          initial={false}
+          custom={pageTransition}
+          onExitComplete={() => mainRef.current?.scrollTo({ top: 0 })}
+        >
+          <motion.div
+            key={location.pathname}
+            custom={pageTransition}
+            variants={pageVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="flex-1 flex flex-col min-h-full"
+            style={{ transformOrigin: '50% 30%' }}
+          >
+            {outlet}
+          </motion.div>
+        </AnimatePresence>
       </main>
     </div>
   );
