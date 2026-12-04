@@ -15,7 +15,7 @@ added on purpose, with an AI **guide** beside every step.
 | Backend   | Django, Django REST Framework, SimpleJWT |
 | Database  | PostgreSQL |
 | Jobs      | Celery + Redis (repo analysis, repo download, curriculum builds) |
-| AI        | Free models only: NVIDIA NIM (`nim:` models), OpenRouter as a fallback |
+| AI        | Analyzer: OpenRouter `gpt-oss-120b`. Builder: OpenRouter free models, then NVIDIA NIM. Assistant: NVIDIA NIM |
 
 ## Getting started
 
@@ -33,7 +33,7 @@ projectmVenv\Scripts\activate          # Windows  (macOS/Linux: source projectmV
 pip install -r backend/requirements.txt
 
 cd backend/core
-copy .env.example .env                  # then fill in DATABASE_URL, NVIDIA_API_KEY, ...
+copy .env.example .env                  # then fill in DATABASE_URL, OPENROUTER_API_KEY, NVIDIA_API_KEY, ...
 python manage.py migrate
 python manage.py runserver              # http://localhost:8000
 ```

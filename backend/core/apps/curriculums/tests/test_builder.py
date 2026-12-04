@@ -681,3 +681,29 @@ class JourneyDeleteRestoresWorkspaceTests(TestCase):
                 journey.delete()
                 self.assertEqual((root / "app.py").read_text(), "original")
                 self.assertFalse((Path(tmp) / "backups" / str(journey.id)).exists())
+
+
+class ModelChoiceTests(TestCase):
+    """Builder: free models only, OpenRouter first. Assistant: NVIDIA only."""
+
+    def test_defaults_put_openrouter_free_first_then_nvidia(self):
+        from ..builder import config
+        models = config.BuilderSettings(curriculum_llm_models=config.DEFAULT_MODELS).models
+        providers = [m.startswith("nim:") for m in models]
+        self.assertTrue(providers and not providers[0] and providers[-1])
+        self.assertEqual(providers, sorted(providers))  # all OpenRouter before any NVIDIA
+        self.assertTrue(all(config.is_free(m) for m in models))
+
+    def test_builder_drops_paid_models(self):
+        from ..builder import config
+        s = config.BuilderSettings(curriculum_llm_models="openai/gpt-oss-120b,google/gemma-4-31b-it:free,nim:x/y")
+        self.assertEqual(s.models, ["google/gemma-4-31b-it:free", "nim:x/y"])
+        s = config.BuilderSettings(curriculum_llm_models="openai/gpt-oss-120b")
+        self.assertEqual(s.models, config._split(config.DEFAULT_MODELS))
+
+    def test_assistant_uses_nvidia_only(self):
+        from ..builder import config
+        s = config.BuilderSettings(assistant_llm_models="google/gemma-4-31b-it:free,nim:a/b")
+        self.assertEqual(s.assistant_models, ["nim:a/b"])
+        s = config.BuilderSettings(assistant_llm_models="google/gemma-4-31b-it:free")
+        self.assertTrue(all(m.startswith("nim:") for m in s.assistant_models))
