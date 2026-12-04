@@ -1,24 +1,49 @@
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import LandingPage from './components/screens/LandingPage';
-import CurriculumView from './components/screens/CurriculumView';
-import Dashboard from './components/screens/Dashboard';
-import AuthScreen from './components/screens/AuthScreen';
-import JourneyCreation from './components/screens/JourneyCreation';
-import Discover from './components/screens/Discover';
-import CurriculumPreview from './components/screens/CurriculumPreview';
-import Projects from './components/screens/Projects';
-import BuildCurriculum from './components/screens/BuildCurriculum';
-import Analytics from './components/screens/Analytics';
-import Settings from './components/screens/Settings';
 import AppLayout from './components/layout/AppLayout';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/layout/ProtectedRoute';
 import PageTransition from './components/layout/PageTransition';
 import { RouteTransitionContext, useRouteTransition } from './lib/motion';
 
+// Pages load on first visit, so the first screen opens fast. Once it is showing, the rest
+// are fetched quietly in the background, so moving between pages never waits.
+const loaders = [];
+function page(load) {
+  loaders.push(load);
+  const Page = lazy(load);
+  return function LazyPage(props) {
+    return <Suspense fallback={null}><Page {...props} /></Suspense>;
+  };
+}
+const CurriculumView = page(() => import('./components/screens/CurriculumView'));
+const Dashboard = page(() => import('./components/screens/Dashboard'));
+const AuthScreen = page(() => import('./components/screens/AuthScreen'));
+const JourneyCreation = page(() => import('./components/screens/JourneyCreation'));
+const Discover = page(() => import('./components/screens/Discover'));
+const CurriculumPreview = page(() => import('./components/screens/CurriculumPreview'));
+const Projects = page(() => import('./components/screens/Projects'));
+const BuildCurriculum = page(() => import('./components/screens/BuildCurriculum'));
+const Analytics = page(() => import('./components/screens/Analytics'));
+const Settings = page(() => import('./components/screens/Settings'));
+
+function usePreloadPages() {
+  useEffect(() => {
+    const run = () => loaders.forEach((load) => load());
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(run, { timeout: 3000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = setTimeout(run, 1500);
+    return () => clearTimeout(t);
+  }, []);
+}
+
 function AnimatedRoutes() {
   const location = useLocation();
+  usePreloadPages();
   // Group app routes to prevent the layout from unmounting
   const isAppRoute = location.pathname.startsWith('/dashboard') || 
                      location.pathname.startsWith('/discover') || 

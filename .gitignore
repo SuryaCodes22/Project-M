@@ -33,3 +33,9 @@ __pycache__/
 *.py[cod]
 .venv/
 projectmVenv/
+
+# Agent skills (local tools, not part of the app)
+.agents/
+
+# Reference documents from another project (local only)
+referencedocs/
