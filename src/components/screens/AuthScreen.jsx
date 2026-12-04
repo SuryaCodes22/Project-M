@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { cn } from "../../lib/utils";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -626,21 +626,6 @@ export default function AuthScreen({ className }) {
                     </div>
                     
                     <div className="space-y-4">
-                      {flowType !== "forgot" && (
-                        <>
-                          <button className="backdrop-blur-sm w-full flex items-center justify-center gap-2 bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant rounded-full py-3 px-4 transition-colors">
-                            <span className="font-bold text-lg">G</span>
-                            <span>{flowType === "signin" ? "Sign in" : "Sign up"} with Google</span>
-                          </button>
-                          
-                          <div className="flex items-center gap-4">
-                            <div className="h-px bg-outline-variant flex-1" />
-                            <span className="text-on-surface-variant text-sm">or</span>
-                            <div className="h-px bg-outline-variant flex-1" />
-                          </div>
-                        </>
-                      )}
-                      
                       <form onSubmit={handleEmailSubmit}>
                         <div className="relative">
                           <input 
@@ -688,11 +673,6 @@ export default function AuthScreen({ className }) {
                             {flowType === "signin" ? "Sign up" : "Sign in"}
                           </button>
                         </p>
-                        {flowType === "signup" && (
-                          <p className="text-xs text-on-surface-variant/60">
-                            By signing up, you agree to the <Link to="#" className="underline hover:text-on-surface transition-colors">Terms of Service</Link> and <Link to="#" className="underline hover:text-on-surface transition-colors">Privacy Policy</Link>.
-                          </p>
-                        )}
                       </div>
                     )}
                   </motion.div>

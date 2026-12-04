@@ -39,3 +39,10 @@ projectmVenv/
 
 # Reference documents from another project (local only)
 referencedocs/
+
+# Planning, specs, reports and agent notes (kept locally, not part of the app)
+ProjectPlan/
+specs/
+agents.md
+AGENTS.md
+CLAUDE.md
